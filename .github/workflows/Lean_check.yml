@@ -1,4 +1,4 @@
-name: Lean check
+name: Lean_check
 
 on:
   push:
@@ -8,9 +8,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+
     defaults:
       run:
         shell: bash
+
     steps:
       - uses: actions/checkout@v4
 
@@ -36,11 +38,29 @@ jobs:
 
       - name: Build
         run: |
+          set -euo pipefail
+          ulimit -S -s unlimited
+          ulimit -S -c 0
           lean --version
-          lean -j1 ConsciousExistence.lean 2>&1 | tee build.log
+          echo "CPU cores: $(nproc)"
+
+          args=(
+            --threads="$(nproc)"
+            --memory=0
+            --timeout=0
+            --tstack=4194304
+            -DmaxHeartbeats=0
+            -DsynthInstance.maxHeartbeats=0
+          )
+
+          printf 'import Lean\nexample : True := True.intro\n' > "$RUNNER_TEMP/LeanPreflight.lean"
+          lean "${args[@]}" "$RUNNER_TEMP/LeanPreflight.lean"
+
+          /usr/bin/time -v lean "${args[@]}" ConsciousExistence.lean 2>&1 | tee build.log
 
       - name: No axioms
-        run: grep -F "'UEF.conscious_existence' does not depend on any axioms" build.log
+        run: |
+          grep -Fx "'UEF.conscious_existence' does not depend on any axioms" build.log
 
       - name: Save build log
         if: always()
