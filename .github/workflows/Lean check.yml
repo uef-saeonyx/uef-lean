@@ -41,9 +41,9 @@ jobs:
           ulimit -S -s unlimited
           ulimit -S -c 0
           echo "Main thread stack limit: $(ulimit -S -s)"
-          echo "Lean thread stack: 1048576 KiB"
+          echo "Lean thread stack: 4194304 KiB"
           lean --version
-          lean -j1 --tstack=1048576 ConsciousExistence.lean 2>&1 | tee build.log
+          lean -j1 --tstack=4194304 ConsciousExistence.lean 2>&1 | tee build.log
 
       - name: No axioms
         run: |
