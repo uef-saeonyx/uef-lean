@@ -11,6 +11,7 @@ jobs:
     defaults:
       run:
         shell: bash
+
     steps:
       - uses: actions/checkout@v4
 
@@ -36,11 +37,17 @@ jobs:
 
       - name: Build
         run: |
+          set -euo pipefail
+          ulimit -S -s unlimited
+          ulimit -S -c 0
+          echo "Main thread stack limit: $(ulimit -S -s)"
+          echo "Lean thread stack: 1048576 KiB"
           lean --version
-          lean -j1 ConsciousExistence.lean 2>&1 | tee build.log
+          lean -j1 --tstack=1048576 ConsciousExistence.lean 2>&1 | tee build.log
 
       - name: No axioms
-        run: grep -F "'UEF.conscious_existence' does not depend on any axioms" build.log
+        run: |
+          grep -F "'UEF.conscious_existence' does not depend on any axioms" build.log
 
       - name: Save build log
         if: always()
