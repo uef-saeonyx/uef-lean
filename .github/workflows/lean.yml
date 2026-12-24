@@ -1,8 +1,4 @@
-# Run from the repository root with reciprocal_equilateral_geometry_lean.zip there.
-mkdir -p .github/workflows
-cat > .github/workflows/lean.yml <<'YAML'
-name: Check Lean ZIP
-
+name: lean
 on: [push, pull_request, workflow_dispatch]
 
 permissions:
