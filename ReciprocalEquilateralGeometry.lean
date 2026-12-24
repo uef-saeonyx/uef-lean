@@ -999,93 +999,6 @@ theorem riemann_hypothesis_iff_zeros_fixed :
       (¬ ∃ n : ℕ, s = -2 * (n + 1)) → s ≠ 1 → reflectInAxis (s.re, s.im) = (s.re, s.im) := by
   simp only [RiemannHypothesis, reflection_fixed_iff]
 
-def PositiveNontrivialZero (s : ℂ) : Prop :=
-  0 < s.re ∧ s.re < 1 ∧ 0 < s.im ∧ riemannZeta s = 0
-
-/-- The next ordinate is specified by the infimum of exact zero heights above
-the preceding one. The certification predicate below supplies attainment
-and excludes omitted lower ordinates. -/
-noncomputable def nextZetaOrdinate (after : ℝ) : ℝ :=
-  sInf { h : ℝ | after < h ∧ ∃ s : ℂ, PositiveNontrivialZero s ∧ s.im = h }
-
-/-- Zero-based exact ordinates. No decimal data enter this definition. -/
-noncomputable def exactZetaOrdinate : ℕ → ℝ
-  | 0 => nextZetaOrdinate 0
-  | k + 1 => nextZetaOrdinate (exactZetaOrdinate k)
-
-noncomputable def exactZetaHeights (n : ℕ) (i : Fin (n + 1)) : ℝ :=
-  exactZetaOrdinate i.val
-
-/-- Analytic certificate for an initial segment, ordered by distinct
-positive ordinates, whose representatives lie on the critical line. -/
-structure CertifiedZetaHeights {n : ℕ} (height : Fin (n + 1) → ℝ) : Prop where
-  increasing : StrictMono height
-  positive : ∀ i, 0 < height i
-  zero : ∀ i, riemannZeta (criticalPoint (height i)) = 0
-  exhaustive : ∀ s : ℂ, PositiveNontrivialZero s → s.im ≤ height (Fin.last n) →
-    ∃ i, s.im = height i
-
-theorem CertifiedZetaHeights.positiveNontrivial {n : ℕ}
-    {height : Fin (n + 1) → ℝ} (cert : CertifiedZetaHeights height) (i : Fin (n + 1)) :
-    PositiveNontrivialZero (criticalPoint (height i)) := by
-  refine ⟨?_, ?_, cert.positive i, cert.zero i⟩ <;>
-    rw [critical_point_real_part] <;> norm_num
-
-/-- An analytic certificate identifies each height with the exact infimum
-definition, starting at zero and proceeding to successive distinct heights. -/
-theorem CertifiedZetaHeights.eq_exact {n : ℕ} {height : Fin (n + 1) → ℝ}
-    (cert : CertifiedZetaHeights height) (i : Fin (n + 1)) :
-    height i = exactZetaHeights n i := by
-  obtain ⟨k, hk⟩ := i
-  change height ⟨k, hk⟩ = exactZetaOrdinate k
-  induction k with
-  | zero =>
-    have hmem : height ⟨0, hk⟩ ∈
-        {h : ℝ | 0 < h ∧ ∃ s : ℂ, PositiveNontrivialZero s ∧ s.im = h} :=
-      ⟨cert.positive _, criticalPoint (height ⟨0, hk⟩), cert.positiveNontrivial _, rfl⟩
-    apply le_antisymm
-    · apply le_csInf ⟨_, hmem⟩
-      rintro x ⟨_, s, hs, rfl⟩
-      by_contra! hlt
-      have htop : s.im ≤ height (Fin.last n) :=
-        hlt.le.trans (cert.increasing.monotone (Fin.zero_le _))
-      obtain ⟨j, hj⟩ := cert.exhaustive s hs htop
-      rw [hj] at hlt
-      exact (not_lt_of_ge (cert.increasing.monotone (Fin.zero_le j))) hlt
-    · exact csInf_le ⟨0, fun _ hx => hx.1.le⟩ hmem
-  | succ k ih =>
-    let prev : Fin (n + 1) := ⟨k, by omega⟩
-    let curr : Fin (n + 1) := ⟨k + 1, hk⟩
-    have hprev : height prev = exactZetaOrdinate k := ih prev.isLt
-    change height curr = nextZetaOrdinate (exactZetaOrdinate k)
-    rw [← hprev]
-    have hmem : height curr ∈
-        {h : ℝ | height prev < h ∧ ∃ s : ℂ, PositiveNontrivialZero s ∧ s.im = h} :=
-      ⟨cert.increasing (show prev < curr from Nat.lt_succ_self k),
-        criticalPoint (height curr), cert.positiveNontrivial curr, rfl⟩
-    apply le_antisymm
-    · apply le_csInf ⟨_, hmem⟩
-      rintro x ⟨hlo, s, hs, rfl⟩
-      by_contra! hlt
-      have htop : s.im ≤ height (Fin.last n) :=
-        hlt.le.trans (cert.increasing.monotone (Fin.le_last curr))
-      obtain ⟨j, hj⟩ := cert.exhaustive s hs htop
-      rw [hj] at hlo hlt
-      have hleft : prev < j := cert.increasing.lt_iff_lt.mp hlo
-      have hright : j < curr := cert.increasing.lt_iff_lt.mp hlt
-      change k < j.val at hleft
-      change j.val < k + 1 at hright
-      omega
-    · exact csInf_le ⟨height prev, fun _ hx => hx.1.le⟩ hmem
-
-theorem certified_exact_zeta_crossing {n : ℕ} {height : Fin (n + 1) → ℝ}
-    (cert : CertifiedZetaHeights height) (i : Fin (n + 1)) :
-    (criticalPoint (exactZetaHeights n i)).re = 1 / 2 ∧
-    riemannZeta (criticalPoint (exactZetaHeights n i)) = 0 := by
-  refine ⟨critical_point_real_part _, ?_⟩
-  rw [← cert.eq_exact i]
-  exact cert.zero i
-
 section ReciprocalSeries
 
 open Complex
@@ -1283,32 +1196,58 @@ theorem reciprocal_zeta_series {s : ℂ} (h₀ : 0 < s.re) (hs : s ≠ 1) :
   rw [pole_cleared_zeta_eq hs, mul_left_comm] at he
   exact mul_left_cancel₀ (sub_ne_zero.mpr hs) he
 
+private theorem reciprocal_zeta_factor_ne_zero {s : ℂ} (h₁ : s.re < 1) :
+    1 - (2 : ℂ) ^ (1 - s) ≠ 0 := by
+  intro h
+  have hn := congrArg norm (sub_eq_zero.mp h)
+  rw [norm_one, show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
+    norm_cpow_eq_rpow_re_of_pos (by norm_num), sub_re, one_re] at hn
+  exact (Real.one_lt_rpow (by norm_num) (sub_pos.mpr h₁)).ne hn
+
+/-- The reciprocal series expresses the value of zeta throughout the open critical strip. -/
+theorem riemann_zeta_eq_reciprocal_series {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1) :
+    riemannZeta s = (1 - ∑' n, reciprocalZetaTerm n s) / (1 - (2 : ℂ) ^ (1 - s)) := by
+  have hs : s ≠ 1 := fun h => h₁.ne (congrArg Complex.re h)
+  apply (eq_div_iff (reciprocal_zeta_factor_ne_zero h₁)).mpr
+  rw [mul_comm, reciprocal_zeta_series h₀ hs]
+
 /-- In the open critical strip the reciprocal series sums to one exactly at
 the zeros of zeta. -/
 theorem zeta_zero_iff_reciprocal_sum_one {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1) :
     riemannZeta s = 0 ↔ (∑' n, reciprocalZetaTerm n s) = 1 := by
-  have hs : s ≠ 1 := fun h => h₁.ne (congrArg Complex.re h)
-  have hfactor : 1 - (2 : ℂ) ^ (1 - s) ≠ 0 := by
-    intro h
-    have hn := congrArg norm (sub_eq_zero.mp h)
-    rw [norm_one, show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
-      norm_cpow_eq_rpow_re_of_pos (by norm_num), sub_re, one_re] at hn
-    exact (Real.one_lt_rpow (by norm_num) (sub_pos.mpr h₁)).ne hn
-  constructor
-  · intro hz
-    have h := reciprocal_zeta_series h₀ hs
-    rw [hz, mul_zero] at h
-    exact (sub_eq_zero.mp h.symm).symm
-  · intro he
-    have h := reciprocal_zeta_series h₀ hs
-    rw [he, sub_self] at h
-    exact (mul_eq_zero.mp h).resolve_left hfactor
+  rw [riemann_zeta_eq_reciprocal_series h₀ h₁, div_eq_zero_iff,
+    or_iff_left (reciprocal_zeta_factor_ne_zero h₁), sub_eq_zero]
+  exact eq_comm
 
-/-- The exact analytic equation evaluated at a crossing generated by the seven lengths. -/
-theorem SevenTrianglePath.crossing_zeta_zero_iff (path : SevenTrianglePath) (n : ℕ) :
+/-- The zeta value at each crossing generated by the seven side lengths. -/
+theorem SevenTrianglePath.crossing_zeta_value (path : SevenTrianglePath) (n : ℕ) :
     let s := criticalPoint (path.crossingHeight n)
-    riemannZeta s = 0 ↔ (∑' k, reciprocalZetaTerm k s) = 1 := by
-  apply zeta_zero_iff_reciprocal_sum_one <;> rw [critical_point_real_part] <;> norm_num
+    riemannZeta s = (1 - ∑' k, reciprocalZetaTerm k s) / (1 - (2 : ℂ) ^ (1 - s)) := by
+  apply riemann_zeta_eq_reciprocal_series <;> rw [critical_point_real_part] <;> norm_num
+
+/-!
+## Reciprocal magnitude equilibrium in the supplied derivation
+
+The ratios are `rₙ = 2n / (2n + 1)` for `n ≥ 1`. Substitution into the paired
+eta series gives the exact zero equation in the open critical strip
+
+`∑ₙ ((1 - rₙ) / rₙ)^s (1 - rₙ^s) = 1`.
+
+Write `x(s) = (s - 1) / s`. The opposing transformation gives
+`x(1 - s) = 1 / x(s)`. The supplied derivation states the next step as
+
+> Reciprocal magnitude equilibrium requires `|x(s)|² = 1`.
+
+This gives `|s - 1|² = |s|²` and then `Re(s) = 1/2`. In the triangle
+construction, the heights start at zero and advance by the seven original side
+lengths in order. The next block reflects the triangles while preserving their
+sizes. Each transverse displacement cancels its reflected displacement, so
+every completed fourteen-triangle cycle has zero total transverse displacement.
+The crossing vertices are fixed by `s ↦ 1 - conj s` and satisfy `|x(s)|² = 1`.
+
+The remaining proof step is to derive this individual magnitude equality for
+every solution of the reciprocal-series equation in the open critical strip.
+-/
 
 end ReciprocalSeries
 
