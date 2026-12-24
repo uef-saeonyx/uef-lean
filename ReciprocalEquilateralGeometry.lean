@@ -1,3 +1,6 @@
+import Mathlib.Analysis.Calculus.Deriv.Star
+import Mathlib.Analysis.Complex.LocallyUniformLimit
+import Mathlib.Analysis.NormedSpace.Connected
 import Mathlib.Data.List.Sort
 import Mathlib.NumberTheory.LSeries.RiemannZeta
 import Mathlib.Tactic.Linarith
@@ -433,6 +436,21 @@ theorem reflection_fixes_axis (h : ℝ) : reflectInAxis (onAxis h) = onAxis h :=
     ring
   · rfl
 
+/-- The fixed points of the geometric reflection are exactly the stationary line. -/
+theorem reflection_fixed_iff (p : PlanePoint) :
+    reflectInAxis p = p ↔ p.1 = 1 / 2 := by
+  constructor
+  · intro h
+    have hx := congrArg Prod.fst h
+    change 2 * stationaryCoordinate - p.1 = p.1 at hx
+    linarith [exact_equilibrium.1]
+  · intro hx
+    apply Prod.ext
+    · change 2 * stationaryCoordinate - p.1 = p.1
+      rw [exact_equilibrium.1, hx]
+      norm_num
+    · rfl
+
 theorem reflection_involution (p : PlanePoint) : reflectInAxis (reflectInAxis p) = p := by
   apply Prod.ext <;> simp [reflectInAxis]
 
@@ -540,6 +558,24 @@ structure SevenTrianglePath where
   contact : Fin 8 → ℝ
   onHalfLine : ∀ i, 0 ≤ contact i
   distinctNeighbors : ∀ i : Fin 7, contact i.castSucc ≠ contact i.succ
+
+/-- Every ordinate on the stationary half-line can start a seven-triangle path. -/
+theorem SevenTrianglePath.first_contact_iff (h : ℝ) :
+    (∃ path : SevenTrianglePath, path.contact 0 = h) ↔ 0 ≤ h := by
+  constructor
+  · rintro ⟨path, hpath⟩
+    rw [← hpath]
+    exact path.onHalfLine 0
+  · intro hh
+    let path : SevenTrianglePath :=
+      { contact := fun j => h + (j.val : ℝ)
+        onHalfLine := fun j => add_nonneg hh (Nat.cast_nonneg j.val)
+        distinctNeighbors := by
+          intro i heq
+          change h + (i.val : ℝ) = h + ((i.val + 1 : ℕ) : ℝ) at heq
+          push_cast at heq
+          linarith }
+    exact ⟨path, by simp [path]⟩
 
 /-- The filled triangle consists of the convex combinations of its vertices. -/
 def filledTriangle (a b c : PlanePoint) : Set PlanePoint :=
@@ -692,6 +728,143 @@ theorem SevenTrianglePath.flip_preserves_order (path : SevenTrianglePath) (i : F
     reflectInAxis (onAxis a) = onAxis a ∧ reflectInAxis (onAxis b) = onAxis b :=
   ⟨reflect_axis_triangle _ _ _, reflection_fixes_axis _, reflection_fixes_axis _⟩
 
+/-- A side length measured along the stationary axis in the existing plane metric. -/
+noncomputable def SevenTrianglePath.sideLength (path : SevenTrianglePath) (i : Fin 7) : ℝ :=
+  |path.contact i.succ - path.contact i.castSucc|
+
+/-- Starting at ordinate zero, concatenate sides of the original seven lengths cyclically. -/
+noncomputable def SevenTrianglePath.crossingHeight (path : SevenTrianglePath) : ℕ → ℝ
+  | 0 => 0
+  | n + 1 => path.crossingHeight n + path.sideLength ⟨n % 7, Nat.mod_lt _ (by decide)⟩
+
+theorem SevenTrianglePath.crossing_height_zero (path : SevenTrianglePath) :
+    path.crossingHeight 0 = 0 := rfl
+
+theorem SevenTrianglePath.crossing_starts_at_origin (path : SevenTrianglePath) :
+    latticePlaneCoordinates (onAxis (path.crossingHeight 0)) = (2, 2, 2) := by
+  simp [latticePlaneCoordinates, onAxis, path.crossing_height_zero]
+
+theorem SevenTrianglePath.crossing_height_step (path : SevenTrianglePath) (n : ℕ) :
+    path.crossingHeight n < path.crossingHeight (n + 1) := by
+  rw [crossingHeight]
+  exact lt_add_of_pos_right _ (abs_pos.mpr (sub_ne_zero.mpr (path.distinctNeighbors _).symm))
+
+theorem SevenTrianglePath.crossing_height_seven (path : SevenTrianglePath) :
+    path.crossingHeight 7 = ∑ i : Fin 7, path.sideLength i := by
+  simp [crossingHeight, Fin.sum_univ_succ, add_assoc]
+
+theorem SevenTrianglePath.crossing_height_next_block (path : SevenTrianglePath) (n : ℕ) :
+    path.crossingHeight (n + 7) = path.crossingHeight n + path.crossingHeight 7 := by
+  induction n with
+  | zero => simp [crossingHeight]
+  | succ n ih =>
+    rw [show n + 1 + 7 = (n + 7) + 1 by omega]
+    change path.crossingHeight (n + 7) +
+      path.sideLength ⟨(n + 7) % 7, Nat.mod_lt _ (by decide)⟩ =
+      path.crossingHeight n + path.sideLength ⟨n % 7, Nat.mod_lt _ (by decide)⟩ +
+        path.crossingHeight 7
+    rw [ih]
+    have hindex : (⟨(n + 7) % 7, Nat.mod_lt _ (by decide)⟩ : Fin 7) =
+        ⟨n % 7, Nat.mod_lt _ (by decide)⟩ := Fin.ext (by change (n + 7) % 7 = n % 7; omega)
+    rw [hindex]
+    ring
+
+theorem SevenTrianglePath.crossing_height_next_cycle (path : SevenTrianglePath) (n : ℕ) :
+    path.crossingHeight (n + 14) = path.crossingHeight n + 2 * path.crossingHeight 7 := by
+  rw [show n + 14 = (n + 7) + 7 by omega, crossing_height_next_block, crossing_height_next_block]
+  ring
+
+/-- The repeated apex alternates sides while preserving the side length of each copy. -/
+noncomputable def SevenTrianglePath.crossingApex (path : SevenTrianglePath) (n : ℕ) : PlanePoint :=
+  equilateralApex n (path.crossingHeight n) (path.crossingHeight (n + 1))
+
+theorem SevenTrianglePath.crossing_triangle (path : SevenTrianglePath) (n : ℕ) :
+    let a := onAxis (path.crossingHeight n)
+    let b := onAxis (path.crossingHeight (n + 1))
+    let c := path.crossingApex n
+    planeSqDist a b = path.sideLength ⟨n % 7, Nat.mod_lt _ (by decide)⟩ ^ 2 ∧
+      planeSqDist a b = planeSqDist a c ∧ planeSqDist a b = planeSqDist b c := by
+  have h := (path.crossing_height_step n).ne
+  obtain ⟨_, h₁, h₂⟩ := wave_triangle_equilateral n _ _ h
+  refine ⟨?_, h₁, h₂⟩
+  simp only [onAxis, planeSqDist, sub_self, zero_pow (by decide : (2 : ℕ) ≠ 0), mul_zero,
+    zero_add]
+  rw [crossingHeight]
+  ring
+
+/-- The next block reflects each apex and advances it by the length of the first block. -/
+theorem SevenTrianglePath.crossing_apex_next_block (path : SevenTrianglePath) (n : ℕ) :
+    path.crossingApex (n + 7) =
+      ((reflectInAxis (path.crossingApex n)).1, (path.crossingApex n).2 + path.crossingHeight 7) := by
+  have hs : lobeSign (n + 7) = -lobeSign n := by
+    unfold lobeSign
+    split <;> split <;> norm_num <;> omega
+  have hnext := path.crossing_height_next_block (n + 1)
+  rw [show n + 1 + 7 = n + 7 + 1 by omega] at hnext
+  apply Prod.ext
+  · simp only [crossingApex, equilateralApex, reflectInAxis, hs,
+      path.crossing_height_next_block n, hnext, add_sub_add_right_eq_sub]
+    ring
+  · simp only [crossingApex, equilateralApex, path.crossing_height_next_block n, hnext]
+    ring
+
+private theorem image_filled_triangle_reflect_shift (offset : ℝ) (a b c : PlanePoint) :
+    let f := fun p : PlanePoint => ((reflectInAxis p).1, p.2 + offset)
+    f '' filledTriangle a b c = filledTriangle (f a) (f b) (f c) := by
+  let f := fun p : PlanePoint => ((reflectInAxis p).1, p.2 + offset)
+  have hmem (p : PlanePoint) : p ∈ filledTriangle a b c ↔
+      f p ∈ filledTriangle (f a) (f b) (f c) := by
+    simp only [filledTriangle, Set.mem_setOf_eq, f, reflectInAxis]
+    constructor <;> rintro ⟨u, v, w, hu, hv, hw, hsum, hx, hy⟩ <;>
+      refine ⟨u, v, w, hu, hv, hw, hsum, ?_, ?_⟩
+    · linear_combination -hx - 2 * stationaryCoordinate * hsum
+    · linear_combination hy - offset * hsum
+    · linear_combination -hx - 2 * stationaryCoordinate * hsum
+    · linear_combination hy + offset * hsum
+  change f '' filledTriangle a b c = filledTriangle (f a) (f b) (f c)
+  ext q
+  constructor
+  · rintro ⟨p, hp, rfl⟩
+    exact (hmem p).mp hp
+  · intro hq
+    let p : PlanePoint := ((reflectInAxis q).1, q.2 - offset)
+    have hpq : f p = q := by
+      apply Prod.ext <;> simp [f, p, reflectInAxis]
+    exact ⟨p, (hmem p).mpr (hpq ▸ hq), hpq⟩
+
+/-- The full filled triangle in the next block is the reflected and translated copy. -/
+theorem SevenTrianglePath.crossing_triangle_next_block (path : SevenTrianglePath) (n : ℕ) :
+    (fun p : PlanePoint => ((reflectInAxis p).1, p.2 + path.crossingHeight 7)) ''
+      axisTriangle n (path.crossingHeight n) (path.crossingHeight (n + 1)) =
+      axisTriangle (n + 7) (path.crossingHeight (n + 7)) (path.crossingHeight (n + 7 + 1)) := by
+  have hnext := path.crossing_height_next_block (n + 1)
+  rw [show n + 1 + 7 = n + 7 + 1 by omega] at hnext
+  change _ '' filledTriangle (onAxis _) (onAxis _) (path.crossingApex n) =
+    filledTriangle (onAxis _) (onAxis _) (path.crossingApex (n + 7))
+  rw [image_filled_triangle_reflect_shift, path.crossing_apex_next_block,
+    path.crossing_height_next_block n, hnext]
+  have haxis (h : ℝ) : (reflectInAxis (stationaryCoordinate, h)).1 = stationaryCoordinate :=
+    congrArg Prod.fst (reflection_fixes_axis h)
+  simp only [onAxis, haxis]
+
+/-- The transverse displacements cancel for any number of complete fourteen-triangle cycles. -/
+theorem SevenTrianglePath.crossing_cycle_balance (path : SevenTrianglePath) (cycles : ℕ) :
+    (∑ k ∈ Finset.range cycles, ∑ i : Fin 7,
+      (((path.crossingApex (14 * k + i.val)).1 - stationaryCoordinate) +
+       ((path.crossingApex (14 * k + i.val + 7)).1 - stationaryCoordinate))) = 0 := by
+  apply Finset.sum_eq_zero
+  intro k _
+  apply Finset.sum_eq_zero
+  intro i _
+  rw [path.crossing_apex_next_block]
+  simp only [reflectInAxis]
+  ring
+
+/-- The crossing contacts are fixed by the same reflection that exchanges the apexes. -/
+theorem SevenTrianglePath.crossing_fixed (path : SevenTrianglePath) (n : ℕ) :
+    reflectInAxis (onAxis (path.crossingHeight n)) = onAxis (path.crossingHeight n) :=
+  reflection_fixes_axis _
+
 end Wave
 
 section Zeta
@@ -701,6 +874,130 @@ noncomputable def criticalPoint (height : ℝ) : ℂ := ⟨stationaryCoordinate,
 
 theorem critical_point_real_part (height : ℝ) : (criticalPoint height).re = 1 / 2 :=
   exact_equilibrium.1
+
+private theorem critical_point_ne_zero (height : ℝ) : criticalPoint height ≠ 0 := by
+  intro h
+  have hre := critical_point_real_part height
+  rw [h, Complex.zero_re] at hre
+  norm_num at hre
+
+/-- The complex reciprocal coordinate of a point (s). -/
+noncomputable def reciprocalCoordinate (s : ℂ) : ℂ := (s - 1) / s
+
+theorem reciprocal_coordinate_inversion (s : ℂ) :
+    reciprocalCoordinate (1 - s) = (reciprocalCoordinate s)⁻¹ := by
+  rw [reciprocalCoordinate, reciprocalCoordinate, inv_div]
+  rw [show (1 - s - 1) = -s by ring, show (1 - s) = -(s - 1) by ring, neg_div_neg_eq]
+
+theorem reciprocal_coordinate_unit_iff {s : ℂ} (hs : s ≠ 0) :
+    ‖reciprocalCoordinate s‖ ^ 2 = 1 ↔ s.re = 1 / 2 := by
+  have hn : Complex.normSq s ≠ 0 := by simpa [Complex.normSq_eq_zero] using hs
+  rw [reciprocalCoordinate, ← Complex.normSq_eq_norm_sq, Complex.normSq_div,
+    div_eq_iff hn, one_mul, Complex.normSq_apply, Complex.normSq_apply]
+  simp only [Complex.sub_re, Complex.sub_im, Complex.one_re, Complex.one_im, sub_zero]
+  constructor <;> intro h <;> nlinarith
+
+private theorem one_sub_reciprocal_coordinate {s : ℂ} (hs : s ≠ 0) :
+    1 - reciprocalCoordinate s = s⁻¹ := by
+  unfold reciprocalCoordinate
+  field_simp
+  ring
+
+theorem reciprocal_coordinate_gap {a b : ℂ} (ha : a ≠ 0) (hb : b ≠ 0) :
+    b - a = (reciprocalCoordinate b - reciprocalCoordinate a) /
+      ((1 - reciprocalCoordinate b) * (1 - reciprocalCoordinate a)) := by
+  rw [one_sub_reciprocal_coordinate ha, one_sub_reciprocal_coordinate hb]
+  unfold reciprocalCoordinate
+  field_simp
+  ring
+
+theorem reciprocal_coordinate_squared_gap {a b : ℂ} (ha : a ≠ 0) (hb : b ≠ 0) :
+    ‖b - a‖ ^ 2 = ‖reciprocalCoordinate b - reciprocalCoordinate a‖ ^ 2 /
+      (‖1 - reciprocalCoordinate b‖ ^ 2 * ‖1 - reciprocalCoordinate a‖ ^ 2) := by
+  rw [← Complex.normSq_eq_norm_sq, reciprocal_coordinate_gap ha hb, Complex.normSq_div,
+    Complex.normSq_mul]
+  simp only [Complex.normSq_eq_norm_sq]
+
+theorem SevenTrianglePath.crossing_critical_point (path : SevenTrianglePath) (n : ℕ) :
+    let s := criticalPoint (path.crossingHeight n)
+    s.re = 1 / 2 ∧ ‖reciprocalCoordinate s‖ ^ 2 = 1 := by
+  have hre := critical_point_real_part (path.crossingHeight n)
+  exact ⟨hre, (reciprocal_coordinate_unit_iff (critical_point_ne_zero _)).mpr hre⟩
+
+/-- At the crossing vertices the complex distance is the side length in the axis metric. -/
+theorem SevenTrianglePath.crossing_side_squared (path : SevenTrianglePath) (n : ℕ) :
+    let a := criticalPoint (path.crossingHeight n)
+    let b := criticalPoint (path.crossingHeight (n + 1))
+    let x := reciprocalCoordinate a
+    let y := reciprocalCoordinate b
+    path.sideLength ⟨n % 7, Nat.mod_lt _ (by decide)⟩ ^ 2 =
+      ‖y - x‖ ^ 2 / (‖1 - y‖ ^ 2 * ‖1 - x‖ ^ 2) := by
+  dsimp only
+  rw [← reciprocal_coordinate_squared_gap (critical_point_ne_zero _) (critical_point_ne_zero _),
+    ← Complex.normSq_eq_norm_sq, Complex.normSq_apply,
+    Complex.sub_re, Complex.sub_im, critical_point_real_part, critical_point_real_part]
+  change _ = (1 / 2 - 1 / 2 : ℝ) * (1 / 2 - 1 / 2) +
+    (path.crossingHeight (n + 1) - path.crossingHeight n) *
+      (path.crossingHeight (n + 1) - path.crossingHeight n)
+  rw [show path.crossingHeight (n + 1) = path.crossingHeight n +
+    path.sideLength ⟨n % 7, Nat.mod_lt _ (by decide)⟩ from rfl]
+  ring
+
+open scoped ComplexConjugate in
+private theorem riemann_zeta_conj_of_ne_one {s : ℂ} (hs : s ≠ 1) :
+    riemannZeta (conj s) = conj (riemannZeta s) := by
+  let domain : Set ℂ := {1}ᶜ
+  have hZeta : AnalyticOnNhd ℂ riemannZeta domain :=
+    DifferentiableOn.analyticOnNhd
+      (fun _ hz => (differentiableAt_riemannZeta hz).differentiableWithinAt)
+      isOpen_compl_singleton
+  have hConj : AnalyticOnNhd ℂ (fun z => conj (riemannZeta (conj z))) domain := by
+    apply DifferentiableOn.analyticOnNhd _ isOpen_compl_singleton
+    intro z hz
+    have hcz : conj z ≠ 1 := fun h => hz ((starRingEnd ℂ).injective (h.trans (map_one _).symm))
+    simpa [Function.comp_def] using
+      (differentiableAt_riemannZeta hcz).conj_conj.differentiableWithinAt (s := domain)
+  have hSeries (z : ℂ) (hz : 1 < z.re) : conj (riemannZeta (conj z)) = riemannZeta z := by
+    rw [zeta_eq_tsum_one_div_nat_add_one_cpow (by rwa [Complex.conj_re]), Complex.conj_tsum,
+      zeta_eq_tsum_one_div_nat_add_one_cpow hz]
+    refine tsum_congr fun n => ?_
+    rw [map_div₀, map_one, ← Complex.conj_cpow]
+    · simp
+    · rw [← Nat.cast_succ, Complex.natCast_arg]
+      exact Real.pi_pos.ne
+  have hEq : Set.EqOn (fun z => conj (riemannZeta (conj z))) riemannZeta domain :=
+    hConj.eqOn_of_preconnected_of_eventuallyEq hZeta
+      (isConnected_compl_singleton_of_one_lt_rank (by simp) 1).isPreconnected
+      (by norm_num [domain] : (2 : ℂ) ∈ domain)
+      (Filter.eventuallyEq_of_mem
+        ((isOpen_lt continuous_const Complex.continuous_re).mem_nhds (by norm_num)) hSeries)
+  simpa using congrArg (starRingEnd ℂ) (hEq hs)
+
+private theorem completed_zeta_zero_iff {s : ℂ} (hs : 0 < s.re) :
+    completedRiemannZeta s = 0 ↔ riemannZeta s = 0 := by
+  have hs0 : s ≠ 0 := fun h => by simp [h] at hs
+  rw [riemannZeta_def_of_ne_zero hs0, div_eq_zero_iff]
+  simp [Complex.Gammaℝ_ne_zero_of_re_pos hs]
+
+open scoped ComplexConjugate in
+/-- The construction's reflection preserves zeta zeros in the open critical strip. -/
+theorem riemann_zeta_reflection_zero_iff (p : PlanePoint) (h₀ : 0 < p.1) (h₁ : p.1 < 1) :
+    riemannZeta ⟨(reflectInAxis p).1, (reflectInAxis p).2⟩ = 0 ↔ riemannZeta ⟨p.1, p.2⟩ = 0 := by
+  let s : ℂ := ⟨p.1, p.2⟩
+  have hs : s ≠ 1 := fun h => h₁.ne (congrArg Complex.re h)
+  have hReflect : 0 < (1 - conj s).re := by
+    simp only [Complex.sub_re, Complex.one_re, Complex.conj_re]
+    exact sub_pos.mpr h₁
+  rw [reflection_complex_formula, ← completed_zeta_zero_iff hReflect,
+    completedRiemannZeta_one_sub, completed_zeta_zero_iff (show 0 < (conj s).re by simpa using h₀),
+    riemann_zeta_conj_of_ne_one hs, map_eq_zero_iff _ (starRingEnd ℂ).injective]
+
+/-- The condition still needed for RH is that every nontrivial zero is fixed
+individually by the geometric reflection. -/
+theorem riemann_hypothesis_iff_zeros_fixed :
+    RiemannHypothesis ↔ ∀ s : ℂ, riemannZeta s = 0 →
+      (¬ ∃ n : ℕ, s = -2 * (n + 1)) → s ≠ 1 → reflectInAxis (s.re, s.im) = (s.re, s.im) := by
+  simp only [RiemannHypothesis, reflection_fixed_iff]
 
 def PositiveNontrivialZero (s : ℂ) : Prop :=
   0 < s.re ∧ s.re < 1 ∧ 0 < s.im ∧ riemannZeta s = 0
@@ -789,6 +1086,232 @@ theorem certified_exact_zeta_crossing {n : ℕ} {height : Fin (n + 1) → ℝ}
   rw [← cert.eq_exact i]
   exact cert.zero i
 
+section ReciprocalSeries
+
+open Complex
+
+/-- Zero-based indexing of the even positive integers (2,4,6,ldots). -/
+def evenBase (n : ℕ) : ℝ := 2 * (n + 1)
+
+private theorem even_base_one_le (n : ℕ) : 1 ≤ evenBase n := by
+  have hn : 0 ≤ (n : ℝ) := Nat.cast_nonneg n
+  unfold evenBase
+  linarith
+
+/-- The reciprocal ratios (2/3,4/5,6/7,ldots). -/
+noncomputable def reciprocalRatio (n : ℕ) : ℝ := evenBase n / (evenBase n + 1)
+
+theorem reciprocal_ratio_complement (n : ℕ) :
+    1 - reciprocalRatio n = 1 / (evenBase n + 1) ∧
+      (1 - reciprocalRatio n) / reciprocalRatio n = 1 / evenBase n := by
+  have h := even_base_one_le n
+  have ha : evenBase n ≠ 0 := by linarith
+  have hb : evenBase n + 1 ≠ 0 := by linarith
+  constructor <;> unfold reciprocalRatio <;> field_simp <;> ring
+
+/-- One paired term of the reciprocal form of the eta series. -/
+noncomputable def reciprocalZetaTerm (n : ℕ) (s : ℂ) : ℂ :=
+  (((1 - reciprocalRatio n) / reciprocalRatio n : ℝ) : ℂ) ^ s *
+    (1 - (reciprocalRatio n : ℂ) ^ s)
+
+theorem reciprocal_zeta_term_eq (n : ℕ) (s : ℂ) :
+    reciprocalZetaTerm n s = (evenBase n : ℂ) ^ (-s) - ((evenBase n + 1 : ℝ) : ℂ) ^ (-s) := by
+  have ha : 0 < evenBase n := zero_lt_one.trans_le (even_base_one_le n)
+  have hb : 0 < evenBase n + 1 := by positivity
+  have hmul : (1 / evenBase n) * reciprocalRatio n = 1 / (evenBase n + 1) := by
+    unfold reciprocalRatio
+    field_simp
+  rw [reciprocalZetaTerm, (reciprocal_ratio_complement n).2, mul_sub, mul_one,
+    ← mul_cpow_ofReal_nonneg (by positivity) (by unfold reciprocalRatio; positivity),
+    ← ofReal_mul, hmul]
+  simp only [ofReal_div, ofReal_one]
+  rw [one_div, one_div, inv_cpow _ _ (by rw [arg_ofReal_of_nonneg ha.le]; exact Real.pi_pos.ne),
+    inv_cpow _ _ (by rw [arg_ofReal_of_nonneg hb.le]; exact Real.pi_pos.ne),
+    cpow_neg, cpow_neg]
+
+/-- A mean-value estimate supplies a summable bound in every closed right half-plane
+strictly to the right of zero, on bounded sets of exponents. -/
+private theorem reciprocal_zeta_term_bound (n : ℕ) (s : ℂ) {δ : ℝ} (hδ : 0 < δ)
+    (hσ : δ ≤ s.re) : ‖reciprocalZetaTerm n s‖ ≤ ‖s‖ * evenBase n ^ (-δ - 1) := by
+  let a := evenBase n
+  have ha : 1 ≤ a := even_base_one_le n
+  have hpos (t : ℝ) (ht : a ≤ t) : 0 < t := zero_lt_one.trans_le (ha.trans ht)
+  have hs : (-s : ℂ) ≠ 0 := neg_ne_zero.mpr (fun h => by simp [h] at hσ; linarith)
+  have hderiv : ∀ t ∈ Set.Icc a (a + 1), HasDerivWithinAt
+      (fun u : ℝ => (u : ℂ) ^ (-s)) ((-s) * (t : ℂ) ^ (-s - 1)) (Set.Icc a (a + 1)) t :=
+    fun t ht => (hasDerivAt_ofReal_cpow_const (hpos t ht.1).ne' hs).hasDerivWithinAt
+  have hbound (t : ℝ) (ht : t ∈ Set.Ico a (a + 1)) :
+      ‖(-s) * (t : ℂ) ^ (-s - 1)‖ ≤ ‖s‖ * a ^ (-δ - 1) := by
+    rw [norm_mul, norm_neg, norm_cpow_eq_rpow_re_of_pos (hpos t ht.1)]
+    simp only [sub_re, neg_re, one_re]
+    apply mul_le_mul_of_nonneg_left _ (norm_nonneg _)
+    exact (Real.rpow_le_rpow_of_exponent_le (ha.trans ht.1) (by linarith)).trans
+      (Real.rpow_le_rpow_of_nonpos (zero_lt_one.trans_le ha) ht.1 (by linarith))
+  have h := norm_image_sub_le_of_norm_deriv_le_segment' hderiv hbound (a + 1)
+    ⟨by linarith, le_rfl⟩
+  rw [reciprocal_zeta_term_eq, norm_sub_rev]
+  simpa [a] using h
+
+private theorem summable_even_base {p : ℝ} (hp : p < -1) :
+    Summable (fun n => evenBase n ^ p) := by
+  have hinj : Function.Injective (fun n : ℕ => 2 * (n + 1)) := by
+    intro x y h
+    change 2 * (x + 1) = 2 * (y + 1) at h
+    omega
+  simpa [Function.comp_def, evenBase, Nat.cast_mul, Nat.cast_add] using
+    (Real.summable_nat_rpow.mpr hp).comp_injective hinj
+
+theorem summable_reciprocal_zeta_term {s : ℂ} (hs : 0 < s.re) :
+    Summable (fun n => reciprocalZetaTerm n s) :=
+  ((summable_even_base (show -s.re - 1 < -1 by linarith)).mul_left ‖s‖).of_norm_bounded
+    (fun n => reciprocal_zeta_term_bound n s hs le_rfl)
+
+/-- The reciprocal eta series is holomorphic where the paired terms converge. -/
+private theorem differentiable_reciprocal_zeta_sum {s : ℂ} (hs : 0 < s.re) :
+    DifferentiableAt ℂ (fun w => ∑' n, reciprocalZetaTerm n w) s := by
+  let δ := s.re / 2
+  let B := ‖s‖ + 1
+  let U := {w : ℂ | δ < w.re ∧ ‖w‖ < B}
+  have hδ : 0 < δ := by dsimp [δ]; linarith
+  have hU : IsOpen U :=
+    (isOpen_lt continuous_const continuous_re).inter (isOpen_lt continuous_norm continuous_const)
+  have hsU : s ∈ U := ⟨by dsimp [δ]; linarith, by dsimp [B]; linarith⟩
+  refine (differentiableOn_tsum_of_summable_norm
+    ((summable_even_base (show -δ - 1 < -1 by linarith)).mul_left B) ?_ hU ?_).differentiableAt
+    (hU.mem_nhds hsU)
+  · intro n
+    change DifferentiableOn ℂ (fun w => reciprocalZetaTerm n w) U
+    rw [funext (reciprocal_zeta_term_eq n)]
+    refine (Differentiable.const_cpow (differentiable_id.neg) (.inl ?_)).differentiableOn.sub
+      (Differentiable.const_cpow (differentiable_id.neg) (.inl ?_)).differentiableOn
+    · exact ofReal_ne_zero.mpr (zero_lt_one.trans_le (even_base_one_le n)).ne'
+    · exact ofReal_ne_zero.mpr (show 0 < evenBase n + 1 by linarith [even_base_one_le n]).ne'
+  · intro n w hw
+    exact (reciprocal_zeta_term_bound n w hδ hw.1.le).trans
+      (mul_le_mul_of_nonneg_right hw.2.le (Real.rpow_nonneg (by linarith [even_base_one_le n]) _))
+
+private theorem reciprocal_zeta_series_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
+    (1 - (2 : ℂ) ^ (1 - s)) * riemannZeta s = 1 - ∑' n, reciprocalZetaTerm n s := by
+  let f (n : ℕ) := (n + 1 : ℂ) ^ (-s)
+  have hζ : riemannZeta s = ∑' n, f n := by
+    simpa [f, cpow_neg, one_div] using zeta_eq_tsum_one_div_nat_add_one_cpow hs
+  have hf : Summable f := by
+    have h := (Complex.summable_one_div_nat_cpow.mpr hs).comp_injective Nat.succ_injective
+    simpa [f, Function.comp_def, Nat.cast_succ, cpow_neg, one_div] using h
+  have he : Summable (fun n : ℕ => f (2 * n)) :=
+    hf.comp_injective (by intro x y h; change 2 * x = 2 * y at h; omega)
+  have ho : Summable (fun n : ℕ => f (2 * n + 1)) :=
+    hf.comp_injective (by intro x y h; change 2 * x + 1 = 2 * y + 1 at h; omega)
+  have htail : Summable (fun n : ℕ => f (2 * (n + 1))) :=
+    he.comp_injective Nat.succ_injective
+  have hsplit : (∑' n, f (2 * n)) + (∑' n, f (2 * n + 1)) = riemannZeta s := by
+    rw [hζ, tsum_even_add_odd he ho]
+  have hshift : (∑' n : ℕ, f (2 * n)) = 1 + (∑' n : ℕ, f (2 * (n + 1))) := by
+    simpa [f] using he.tsum_eq_zero_add
+  have heven : (∑' n : ℕ, f (2 * n + 1)) = (2 : ℂ) ^ (-s) * riemannZeta s := by
+    rw [hζ, ← tsum_mul_left]
+    refine tsum_congr fun n => ?_
+    have hn : (2 : ℂ) * (n + 1 : ℕ) = ((2 * n + 1 : ℕ) : ℂ) + 1 := by push_cast; ring
+    change (((2 * n + 1 : ℕ) : ℂ) + 1) ^ (-s) = (2 : ℂ) ^ (-s) * ((n : ℂ) + 1) ^ (-s)
+    rw [← hn]
+    simpa only [Nat.cast_ofNat, Nat.cast_succ] using
+      (natCast_mul_natCast_cpow 2 (n + 1) (-s))
+  have hpair (n : ℕ) : reciprocalZetaTerm n s = f (2 * n + 1) - f (2 * (n + 1)) := by
+    rw [reciprocal_zeta_term_eq]
+    simp only [evenBase, f, ofReal_add, ofReal_mul, ofReal_ofNat, ofReal_natCast, ofReal_one,
+      Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one]
+    congr 2
+    ring
+  simp_rw [hpair]
+  rw [ho.tsum_sub htail, cpow_sub _ _ (by norm_num : (2 : ℂ) ≠ 0), cpow_one, div_eq_mul_inv,
+    ← cpow_neg, heven]
+  rw [heven] at hsplit
+  linear_combination -hsplit + hshift
+
+/-- The pole-cleared zeta function used to apply analytic continuation across (s=1). -/
+private noncomputable def poleClearedZeta (s : ℂ) : ℂ :=
+  (s - 1) * (riemannZeta s - 1 / (s - 1) / Gammaℝ s) + (Gammaℝ s)⁻¹
+
+private theorem pole_cleared_zeta_eq {s : ℂ} (hs : s ≠ 1) :
+    poleClearedZeta s = (s - 1) * riemannZeta s := by
+  have hcancel : (s - 1) * (1 / (s - 1) / Gammaℝ s) = (Gammaℝ s)⁻¹ := by
+    rw [← mul_div_assoc, mul_one_div_cancel (sub_ne_zero.mpr hs), one_div]
+  rw [poleClearedZeta, mul_sub, hcancel, sub_add_cancel]
+
+private theorem differentiable_pole_cleared_zeta : Differentiable ℂ poleClearedZeta := by
+  have hsub : Differentiable ℂ (fun s : ℂ => riemannZeta s - 1 / (s - 1) / Gammaℝ s) := by
+    intro s
+    by_cases hs : s = 1
+    · subst s
+      simpa only [HurwitzZeta.hurwitzZeta_zero] using
+        HurwitzZeta.differentiableAt_hurwitzZeta_sub_one_div (0 : UnitAddCircle)
+    · have hrecip : DifferentiableAt ℂ (fun z : ℂ => 1 / (z - 1)) s := by
+        simpa only [one_div] using (differentiableAt_id.sub_const 1).inv (sub_ne_zero.mpr hs)
+      simpa only [div_eq_mul_inv, one_mul] using
+        (differentiableAt_riemannZeta hs).sub
+          (hrecip.mul (differentiable_Gammaℝ_inv.differentiableAt (x := s)))
+  exact ((differentiable_id.sub_const _).mul hsub).add differentiable_Gammaℝ_inv
+
+/-- The reciprocal progression gives the paired eta identity on the positive
+half-plane, away from the pole of zeta. -/
+theorem reciprocal_zeta_series {s : ℂ} (h₀ : 0 < s.re) (hs : s ≠ 1) :
+    (1 - (2 : ℂ) ^ (1 - s)) * riemannZeta s = 1 - ∑' n, reciprocalZetaTerm n s := by
+  let U := {z : ℂ | 0 < z.re}
+  let factor := fun z : ℂ => 1 - (2 : ℂ) ^ (1 - z)
+  let left := fun z : ℂ => factor z * poleClearedZeta z
+  let right := fun z : ℂ => (z - 1) * (1 - ∑' n, reciprocalZetaTerm n z)
+  have hU : IsOpen U := isOpen_lt continuous_const continuous_re
+  have hconn : IsPreconnected U :=
+    ((convex_Ioi (0 : ℝ)).linear_preimage reCLM.toLinearMap).isPreconnected
+  have hfactor : Differentiable ℂ factor :=
+    ((differentiable_id.const_sub 1).const_cpow (.inl (by norm_num))).const_sub 1
+  have hl : AnalyticOnNhd ℂ left U :=
+    (hfactor.mul differentiable_pole_cleared_zeta).differentiableOn.analyticOnNhd hU
+  have hr : AnalyticOnNhd ℂ right U := by
+    refine DifferentiableOn.analyticOnNhd (fun z hz => ?_) hU
+    exact ((differentiableAt_id.sub_const 1).mul
+      ((differentiable_reciprocal_zeta_sum hz).const_sub 1)).differentiableWithinAt
+  have hagree : left =ᶠ[nhds (2 : ℂ)] right := by
+    filter_upwards [(isOpen_lt continuous_const continuous_re).mem_nhds
+      (show (2 : ℂ) ∈ {z : ℂ | 1 < z.re} by norm_num)] with z hz
+    have hz1 : z ≠ 1 := fun h => by simp [h] at hz
+    dsimp [left, right, factor]
+    rw [pole_cleared_zeta_eq hz1, mul_left_comm, reciprocal_zeta_series_of_one_lt_re hz]
+  have he := hl.eqOn_of_preconnected_of_eventuallyEq hr hconn
+    (by norm_num [U] : (2 : ℂ) ∈ U) hagree (show s ∈ U from h₀)
+  dsimp [left, right, factor] at he
+  rw [pole_cleared_zeta_eq hs, mul_left_comm] at he
+  exact mul_left_cancel₀ (sub_ne_zero.mpr hs) he
+
+/-- In the open critical strip the reciprocal series sums to one exactly at
+the zeros of zeta. -/
+theorem zeta_zero_iff_reciprocal_sum_one {s : ℂ} (h₀ : 0 < s.re) (h₁ : s.re < 1) :
+    riemannZeta s = 0 ↔ (∑' n, reciprocalZetaTerm n s) = 1 := by
+  have hs : s ≠ 1 := fun h => h₁.ne (congrArg Complex.re h)
+  have hfactor : 1 - (2 : ℂ) ^ (1 - s) ≠ 0 := by
+    intro h
+    have hn := congrArg norm (sub_eq_zero.mp h)
+    rw [norm_one, show (2 : ℂ) = ((2 : ℝ) : ℂ) by norm_num,
+      norm_cpow_eq_rpow_re_of_pos (by norm_num), sub_re, one_re] at hn
+    exact (Real.one_lt_rpow (by norm_num) (sub_pos.mpr h₁)).ne hn
+  constructor
+  · intro hz
+    have h := reciprocal_zeta_series h₀ hs
+    rw [hz, mul_zero] at h
+    exact (sub_eq_zero.mp h.symm).symm
+  · intro he
+    have h := reciprocal_zeta_series h₀ hs
+    rw [he, sub_self] at h
+    exact (mul_eq_zero.mp h).resolve_left hfactor
+
+/-- The exact analytic equation evaluated at a crossing generated by the seven lengths. -/
+theorem SevenTrianglePath.crossing_zeta_zero_iff (path : SevenTrianglePath) (n : ℕ) :
+    let s := criticalPoint (path.crossingHeight n)
+    riemannZeta s = 0 ↔ (∑' k, reciprocalZetaTerm k s) = 1 := by
+  apply zeta_zero_iff_reciprocal_sum_one <;> rw [critical_point_real_part] <;> norm_num
+
+end ReciprocalSeries
+
 end Zeta
 
 /-- The manuscript's construction starts with the equilateral vertices.
@@ -813,19 +1336,13 @@ theorem reciprocal_equilateral_construction (path : SevenTrianglePath) :
       0 < planeSqDist (onAxis a) (onAxis b) ∧
       planeSqDist (onAxis a) (onAxis b) = planeSqDist (onAxis a) apex ∧
       planeSqDist (onAxis a) (onAxis b) = planeSqDist (onAxis b) apex ∧
-      reflectInAxis '' axisTriangle i.val a b = axisTriangle (i.val + 1) a b) ∧
-    (∀ heights : Fin 10 → ℝ, CertifiedZetaHeights heights →
-      ∀ i : Fin 10,
-        let s := criticalPoint (exactZetaHeights 9 i)
-        s.re = 1 / 2 ∧ riemannZeta s = 0) := by
+      reflectInAxis '' axisTriangle i.val a b = axisTriangle (i.val + 1) a b) := by
   refine ⟨square_area, by decide, by decide, by decide, by decide, by decide, by decide,
     equilateral_separations.1, equilateral_separations.2.2.2.2.1,
     reciprocal_fibonacci.1, reciprocal_pairs.2.2.1, exact_equilibrium.1,
-    golden_ratio_identities.1, golden_ratio_identities.2.1, ?_, ?_⟩
-  · intro i
-    obtain ⟨h₁, h₂, h₃⟩ := wave_triangle_equilateral i.val _ _ (path.distinctNeighbors i)
-    exact ⟨h₁, h₂, h₃, reflect_axis_triangle _ _ _⟩
-  · intro heights cert i
-    exact certified_exact_zeta_crossing cert i
+    golden_ratio_identities.1, golden_ratio_identities.2.1, ?_⟩
+  intro i
+  obtain ⟨h₁, h₂, h₃⟩ := wave_triangle_equilateral i.val _ _ (path.distinctNeighbors i)
+  exact ⟨h₁, h₂, h₃, reflect_axis_triangle _ _ _⟩
 
 end ReciprocalEquilateralGeometry
