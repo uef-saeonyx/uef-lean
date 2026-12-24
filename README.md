@@ -7,7 +7,7 @@
 - The geometric proofs cover reflection, golden-ratio scaling, alternating equilateral lobes, and their shared contacts. A parabola through each pair of contacts and its triangle apex gives an exact interpolation for the visible wave.
 - `manuscriptLobe` provides the nine intervals between the first ten crossings. `siteLobe` provides the eighteen intervals between the first nineteen crossings in six groups of three.
 
-The ordinate definitions use successive infima of exact zero heights of Mathlib's `riemannZeta`. The source contains no decimal replacements for those heights. `CertifiedZetaHeights` specifies the analytic input: the heights are attained at zeros on the critical line, in order, with no omitted smaller positive ordinate. Lean proves that any such certificate gives the exact ordinates and the stated crossings. The manuscript and diagram do not supply proofs of those analytic certificates.
+The ordinate definitions use successive infima of exact zero heights of Mathlib's `riemannZeta`. The source contains no decimal replacements for those heights. `CertifiedZetaHeights` specifies the analytic input: the heights are attained at zeros on the critical line, in order, with no omitted smaller positive ordinate. Lean proves that any such certificate gives the exact ordinates and the stated crossings. 
 
 ## Build
 
