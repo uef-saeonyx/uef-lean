@@ -18,6 +18,21 @@ private theorem cancel_add_right (c : Nat) {a b : Nat} (h : a + c = b + c) : a =
 private theorem cancel_add_left (c : Nat) {a b : Nat} (h : c + a = c + b) : a = b :=
   cancel_add_right c (((Nat.add_comm a c).trans h).trans (Nat.add_comm c b))
 
+private theorem cancel_double {a b : Nat} (h : a + a = b + b) : a = b := by
+  induction a generalizing b with
+  | zero =>
+    cases b with
+    | zero => rfl
+    | succ _ => exact Nat.noConfusion h
+  | succ a ih =>
+    cases b with
+    | zero => exact Nat.noConfusion h
+    | succ b =>
+      have doubledSucc (n : Nat) : n.succ + n.succ = (n + n).succ.succ :=
+        (Nat.add_succ n.succ n).trans (congrArg Nat.succ (Nat.succ_add n n))
+      have hs := ((doubledSucc a).symm.trans h).trans (doubledSucc b)
+      exact congrArg Nat.succ (ih (Nat.succ.inj (Nat.succ.inj hs)))
+
 private theorem sum_cross (a b c d : Nat) : (a + b) + (c + d) = (a + c) + (b + d) :=
   (Nat.add_assoc a b (c + d)).trans
     ((congrArg (a + ·) (Nat.add_left_comm b c d)).trans (Nat.add_assoc a c (b + d)).symm)
@@ -334,6 +349,17 @@ def SignedMeasure.mul (a b : SignedMeasure) : SignedMeasure :=
   ⟨a.positive * b.positive + a.negative * b.negative,
    a.positive * b.negative + a.negative * b.positive⟩
 
+def SignedMeasure.neg (a : SignedMeasure) : SignedMeasure := ⟨a.negative, a.positive⟩
+
+private theorem signed_opposing_equal_iff_zero (a : SignedMeasure) :
+    a.same a.neg ↔ a.same ⟨0, 0⟩ := by
+  constructor
+  · intro h
+    exact (signed_same_zero_iff a).mpr (cancel_double h)
+  · intro h
+    have heq := (signed_same_zero_iff a).mp h
+    exact congrArg (fun n => n + n) heq
+
 private theorem signed_ext {a b : SignedMeasure}
     (hPositive : a.positive = b.positive) (hNegative : a.negative = b.negative) : a = b := by
   cases a
@@ -391,6 +417,19 @@ def ComplexMeasure.sub (a b : ComplexMeasure) : ComplexMeasure :=
 
 def ComplexMeasure.mul (a b : ComplexMeasure) : ComplexMeasure :=
   ⟨(a.re.mul b.re).sub (a.im.mul b.im), (a.re.mul b.im).add (a.im.mul b.re)⟩
+
+def ComplexMeasure.neg (a : ComplexMeasure) : ComplexMeasure := ⟨a.re.neg, a.im.neg⟩
+
+/-- Subtracting the two cross-multiplied orientations gives the exact cancellation step. -/
+theorem cross_multiplied_opposing_equal_iff_zero (F : ComplexMeasure) :
+    F.same F.neg ↔ F.same ⟨⟨0, 0⟩, ⟨0, 0⟩⟩ := by
+  constructor
+  · intro h
+    exact ⟨(signed_opposing_equal_iff_zero F.re).mp h.1,
+      (signed_opposing_equal_iff_zero F.im).mp h.2⟩
+  · intro h
+    exact ⟨(signed_opposing_equal_iff_zero F.re).mpr h.1,
+      (signed_opposing_equal_iff_zero F.im).mpr h.2⟩
 
 private theorem complex_ext {a b : ComplexMeasure} (hRe : a.re = b.re) (hIm : a.im = b.im) :
     a = b := by
@@ -457,6 +496,15 @@ theorem unit_displacement_common_point_iff (p : WavePair) (height : SignedMeasur
       (signed_same_zero_iff p.deviation).mp ((wave_zero_displacement_iff p).mpr h)
     exact ⟨signed_same_trans hRe ((signed_same_zero_iff p.opposingDeviation).mpr hx.symm), hIm⟩
 
+/-- At the two unit series values, `F = -F` is the forward and reverse common-contact test. -/
+theorem unit_opposing_displacements_contact_iff (p : WavePair) (height : SignedMeasure) :
+    let s : ComplexMeasure := ⟨⟨p.x, 0⟩, height⟩
+    let reflected : ComplexMeasure := ⟨⟨p.opposingX, 0⟩, height⟩
+    let unit : ComplexMeasure := ⟨⟨1, 0⟩, ⟨0, 0⟩⟩
+    let F := reciprocalAnalyticDisplacement s reflected unit unit
+    F.same F.neg ↔ p.position = p.opposingPosition :=
+  (cross_multiplied_opposing_equal_iff_zero _).trans (unit_displacement_common_point_iff p height)
+
 /-- The positive indices of the reciprocal progression are represented by n + 1. -/
 def reciprocalRatio (n : Nat) : Measure := ⟨2 * (n + 1), 2 * (n + 1) + 1⟩
 
@@ -469,6 +517,167 @@ theorem reciprocal_progression (n : Nat) :
     (Measure.mk (reciprocalComplement n).numerator (reciprocalRatio n).numerator).same
       ⟨1, 2 * (n + 1)⟩ := by
   exact ⟨rfl, rfl, rfl⟩
+
+section ReciprocalSeriesStatement
+
+/-- A signed rational numerator with positive denominator `denominatorTail + 1`. -/
+structure ExactFraction where
+  numerator : SignedMeasure
+  denominatorTail : Nat
+
+def ExactFraction.ofNat (n : Nat) : ExactFraction := ⟨⟨n, 0⟩, 0⟩
+
+def ExactFraction.denominator (q : ExactFraction) : Nat := q.denominatorTail + 1
+
+private def scaleNumerator (n : Nat) (a : SignedMeasure) : SignedMeasure :=
+  ⟨n * a.positive, n * a.negative⟩
+
+def ExactFraction.neg (q : ExactFraction) : ExactFraction :=
+  ⟨q.numerator.neg, q.denominatorTail⟩
+
+def ExactFraction.add (a b : ExactFraction) : ExactFraction :=
+  ⟨(scaleNumerator b.denominator a.numerator).add (scaleNumerator a.denominator b.numerator),
+    a.denominatorTail * b.denominator + b.denominatorTail⟩
+
+def ExactFraction.sub (a b : ExactFraction) : ExactFraction := a.add b.neg
+
+def ExactFraction.mul (a b : ExactFraction) : ExactFraction :=
+  ⟨a.numerator.mul b.numerator, a.denominatorTail * b.denominator + b.denominatorTail⟩
+
+def ExactFraction.divideBySucc (q : ExactFraction) (n : Nat) : ExactFraction :=
+  ⟨q.numerator, q.denominatorTail * (n + 1) + n⟩
+
+def ExactFraction.lt (a b : ExactFraction) : Prop :=
+  a.numerator.positive * b.denominator + b.numerator.negative * a.denominator <
+    b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
+
+def ExactFraction.close (a b : ExactFraction) (precision : Nat) : Prop :=
+  let bound := (ofNat 1).divideBySucc precision
+  (a.sub b).lt bound ∧ (b.sub a).lt bound
+
+structure ComplexFraction where
+  re : ExactFraction
+  im : ExactFraction
+
+def ComplexFraction.ofNat (n : Nat) : ComplexFraction := ⟨ExactFraction.ofNat n, ExactFraction.ofNat 0⟩
+
+def ComplexFraction.add (a b : ComplexFraction) : ComplexFraction := ⟨a.re.add b.re, a.im.add b.im⟩
+
+def ComplexFraction.sub (a b : ComplexFraction) : ComplexFraction := ⟨a.re.sub b.re, a.im.sub b.im⟩
+
+def ComplexFraction.neg (z : ComplexFraction) : ComplexFraction := ⟨z.re.neg, z.im.neg⟩
+
+def ComplexFraction.conj (z : ComplexFraction) : ComplexFraction := ⟨z.re, z.im.neg⟩
+
+def ComplexFraction.scale (q : ExactFraction) (z : ComplexFraction) : ComplexFraction :=
+  ⟨q.mul z.re, q.mul z.im⟩
+
+def ComplexFraction.mul (a b : ComplexFraction) : ComplexFraction :=
+  ⟨(a.re.mul b.re).sub (a.im.mul b.im), (a.re.mul b.im).add (a.im.mul b.re)⟩
+
+def ComplexFraction.divideBySucc (z : ComplexFraction) (n : Nat) : ComplexFraction :=
+  ⟨z.re.divideBySucc n, z.im.divideBySucc n⟩
+
+def ComplexFraction.close (a b : ComplexFraction) (precision : Nat) : Prop :=
+  a.re.close b.re precision ∧ a.im.close b.im precision
+
+abbrev ComplexSequence := Nat → ComplexFraction
+
+def IsComplexCauchy (s : ComplexSequence) : Prop :=
+  ∀ precision, ∃ cutoff, ∀ m n, cutoff ≤ m → cutoff ≤ n → (s m).close (s n) precision
+
+def OpenCriticalStrip (s : ComplexSequence) : Prop :=
+  ∃ margin cutoff : Nat, ∀ n, cutoff ≤ n →
+    let epsilon := (ExactFraction.ofNat 1).divideBySucc margin
+    epsilon.lt (s n).re ∧ (s n).re.lt ((ExactFraction.ofNat 1).sub epsilon)
+
+/-- The reciprocal point `1 - s̅` at each rational approximation. -/
+def reciprocalPoint (s : ComplexSequence) : ComplexSequence :=
+  fun n => (ComplexFraction.ofNat 1).sub (s n).conj
+
+/-- `s = 1 - s̅`, equivalently `s + s̅ = 1`. -/
+def ReciprocalCommonContact (s : ComplexSequence) : Prop :=
+  ∀ precision, ∃ cutoff, ∀ n, cutoff ≤ n → (s n).close (reciprocalPoint s n) precision
+
+private def logTerms (ratio : ExactFraction) : Nat → ExactFraction × ExactFraction
+  | 0 => (ExactFraction.ofNat 0, ratio)
+  | n + 1 =>
+    let (sum, power) := logTerms ratio n
+    let term := ((ExactFraction.ofNat 2).mul power).divideBySucc (2 * n)
+    (sum.add term, (power.mul ratio).mul ratio)
+
+/-- The finite sum for `log m` using `2 ∑ ((m-1)/(m+1))^(2j+1)/(2j+1)`, for `m ≥ 1`. -/
+def logPartial (m terms : Nat) : ExactFraction :=
+  (logTerms ⟨⟨m - 1, 0⟩, m⟩ terms).1
+
+private def expTerms (z : ComplexFraction) : Nat → ComplexFraction × ComplexFraction
+  | 0 => (ComplexFraction.ofNat 0, ComplexFraction.ofNat 1)
+  | n + 1 =>
+    let (sum, term) := expTerms z n
+    (sum.add term, (term.mul z).divideBySucc n)
+
+/-- The rational partial sum for `m^(-s)` obtained from `exp(-s log m)`, for `m ≥ 1`. -/
+def negativePowerPartial (m : Nat) (s : ComplexSequence) (precision : Nat) : ComplexFraction :=
+  (expTerms (ComplexFraction.scale (logPartial m precision) (s precision).neg) precision).1
+
+/-- The first `terms` pairs of `E(s) = ∑ₙ ((2n)^(-s) - (2n+1)^(-s))`. -/
+def reciprocalSeriesPartial (s : ComplexSequence) (precision : Nat) : Nat → ComplexFraction
+  | 0 => ComplexFraction.ofNat 0
+  | n + 1 =>
+    let even := 2 * (n + 1)
+    let pair := (negativePowerPartial even s precision).sub
+      (negativePowerPartial (even + 1) s precision)
+    (reciprocalSeriesPartial s precision n).add pair
+
+/-- First take the precision limit for each partial sum, then the series limit. -/
+def ReciprocalSeriesLimit (partialSum : Nat → Nat → ComplexFraction)
+    (target : ComplexSequence) : Prop :=
+  ∀ epsilon, ∃ outerCutoff, ∀ terms, outerCutoff ≤ terms →
+    ∃ innerCutoff, ∀ precision, innerCutoff ≤ precision →
+      (partialSum terms precision).close (target precision) epsilon
+
+def ReciprocalSeriesEqualsOne (s : ComplexSequence) : Prop :=
+  ReciprocalSeriesLimit (fun terms precision => reciprocalSeriesPartial s precision terms)
+    (fun _ => ComplexFraction.ofNat 1)
+
+/-- The graph of zeta on the open strip in the form `1 - E(s) = (1 - 2^(1-s)) ζ(s)`. -/
+def ReciprocalZetaValue (s value : ComplexSequence) : Prop :=
+  OpenCriticalStrip s ∧
+    ReciprocalSeriesLimit (fun terms precision => reciprocalSeriesPartial s precision terms)
+      (fun precision =>
+        let one := ComplexFraction.ofNat 1
+        let factor := one.sub (ComplexFraction.scale (ExactFraction.ofNat 2)
+          (negativePowerPartial 2 s precision))
+        one.sub (factor.mul (value precision)))
+
+/-- `F = (1 - s̅) E(s) - s E(1 - s̅)` before taking the two limits. -/
+def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) : ComplexFraction :=
+  let reflected := reciprocalPoint s
+  ((reflected precision).mul (reciprocalSeriesPartial s precision terms)).sub
+    ((s precision).mul (reciprocalSeriesPartial reflected precision terms))
+
+/-- `F = -F`, expressed by the two opposing cross-multiplied orientations. -/
+def ReciprocalOrientationsEqual (s : ComplexSequence) : Prop :=
+  ReciprocalSeriesLimit (fun terms precision =>
+    let F := crossMultipliedSeriesPartial s terms precision
+    F.sub F.neg) (fun _ => ComplexFraction.ofNat 0)
+
+def ReciprocalDisplacementZero (s : ComplexSequence) : Prop :=
+  ReciprocalSeriesLimit (crossMultipliedSeriesPartial s) (fun _ => ComplexFraction.ofNat 0)
+
+/-- The exact contact chain on the reflected analytic zero pair. -/
+def ReciprocalAnalyticContactStatement : Prop :=
+  ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
+    ReciprocalSeriesEqualsOne s → ReciprocalSeriesEqualsOne (reciprocalPoint s) →
+      (ReciprocalOrientationsEqual s ↔ ReciprocalDisplacementZero s) ∧
+      (ReciprocalDisplacementZero s ↔ ReciprocalCommonContact s)
+
+/-- The supplied RH statement in reciprocal-series form. -/
+def ReciprocalRiemannHypothesis : Prop :=
+  ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
+    ReciprocalSeriesEqualsOne s → ReciprocalCommonContact s
+
+end ReciprocalSeriesStatement
 
 end ReciprocalEquilateralGeometry
 
