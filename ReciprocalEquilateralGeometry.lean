@@ -53,6 +53,83 @@ instance (p q : Measure) : Decidable (p.same q) :=
 def squareSides : List Nat :=
   [2, 4, 6, 7, 8, 9, 11, 15, 16, 17, 18, 19, 24, 25, 27, 29, 33, 35, 37, 42, 50]
 
+theorem square_sizes : squareSides.length = 21 ∧ squareSides.Nodup := by decide
+
+theorem square_area : (squareSides.map (· ^ 2)).sum = 112 ^ 2 := by decide
+
+theorem square_boundary_sums :
+    50 + 35 + 27 = (112 : Nat) ∧ 50 + 29 + 33 = 112 ∧
+    33 + 37 + 42 = 112 ∧ 27 + 19 + 24 + 42 = 112 := by decide
+
+structure AdditiveTriple where
+  a : Nat
+  b : Nat
+  c : Nat
+  deriving DecidableEq
+
+/-- Each summand pair is in increasing order. The sum is determined by the pair. -/
+def additiveTriples : List AdditiveTriple :=
+  squareSides.flatMap fun a =>
+    squareSides.filterMap fun b =>
+      if a < b && squareSides.contains (a + b) then some ⟨a, b, a + b⟩ else none
+
+def AdditiveTriple.allEven (r : AdditiveTriple) : Bool :=
+  r.a % 2 == 0 && r.b % 2 == 0 && r.c % 2 == 0
+
+theorem additive_triple_counts :
+    additiveTriples.length = 56 ∧
+    additiveTriples.filter AdditiveTriple.allEven =
+      [⟨2, 4, 6⟩, ⟨2, 6, 8⟩, ⟨2, 16, 18⟩, ⟨6, 18, 24⟩,
+       ⟨8, 16, 24⟩, ⟨8, 42, 50⟩, ⟨18, 24, 42⟩] ∧
+    (additiveTriples.filter (fun r => !r.allEven)).length = 49 ∧
+    (additiveTriples.map (fun _ => 2)).sum = 112 ∧
+    (additiveTriples.map (fun _ => 3)).sum = 168 := by decide
+
+/-- The second entries of the additive triples, indexed by their first entry. -/
+private def additivePartners : Nat → List Nat
+  | 2 => [4, 6, 7, 9, 15, 16, 17, 25, 27, 33, 35]
+  | 4 => [7, 11, 15, 25, 29, 33]
+  | 6 => [9, 11, 18, 19, 27, 29]
+  | 7 => [8, 9, 11, 17, 18, 35]
+  | 8 => [9, 11, 16, 17, 19, 25, 27, 29, 42]
+  | 9 => [15, 16, 18, 24, 33]
+  | 11 => [16, 18, 24]
+  | 15 => [18, 27, 35]
+  | 16 => [17, 19]
+  | 17 => [18, 25, 33]
+  | 18 => [19, 24]
+  | _ => []
+
+theorem additive_partner_table :
+    squareSides.flatMap (fun a => (additivePartners a).map (fun b => ⟨a, b, a + b⟩)) =
+      additiveTriples := by decide
+
+/-- A cover lists its triples by increasing least entry. At each step the least
+uncovered measure is the first entry of its triple. -/
+def additivePartitions : Nat → List Nat → List (List AdditiveTriple)
+  | _, [] => [[]]
+  | 0, _ :: _ => []
+  | fuel + 1, a :: rest =>
+      (additivePartners a).flatMap fun b =>
+        let c := a + b
+        if rest.contains b && rest.contains c then
+          (additivePartitions fuel ((rest.erase b).erase c)).map (⟨a, b, c⟩ :: ·)
+        else []
+
+/-- Covers consume the least remaining side and erase the other two entries
+of its triple before recursively covering the remaining sides. -/
+def IsAdditivePartition : List Nat → List AdditiveTriple → Prop
+  | [], [] => True
+  | a :: rest, r :: rows =>
+      r ∈ additiveTriples ∧ r.a = a ∧ r.b ∈ rest ∧ r.c ∈ rest ∧
+        IsAdditivePartition ((rest.erase r.b).erase r.c) rows
+  | _, _ => False
+
+set_option maxRecDepth 4096 in
+theorem additive_partitions_count :
+    (additivePartitions 7 squareSides).length = 14 ∧
+    (additivePartitions 7 squareSides).Nodup := by decide
+
 def signedRows : List (Int × Int × Int) :=
   [(15, 35, -50), (42, -25, -17), (-33, 37, -4), (-2, -27, 29),
     (-24, 6, 18), (11, -19, 8), (-9, -7, 16)]
@@ -137,6 +214,84 @@ theorem inner_outer_circular_proportions :
     1 + 12 = 13 ∧ 4 + 9 = 13 ∧ 1 + 4 + 9 + 12 = 26 ∧
     (Measure.mk 13 26).same ⟨56, 112⟩ ∧ (Measure.mk 13 26).same ⟨1, 2⟩ := by decide
 
+def generatedCircleCenter (vertex : LatticePoint) : LatticePoint := (vertex.add origin).div 2
+
+theorem generated_circle_measures :
+    let check := fun vertex m₁ m₂ =>
+      [vertex, origin, m₁, m₂].map (fun p => p.sqDist (generatedCircleCenter vertex))
+    let inner := origin.sqDist midpointA
+    check vertexA midpointB midpointC = [inner, inner, inner, inner] ∧
+    check vertexB midpointC midpointA = [inner, inner, inner, inner] ∧
+    check vertexC midpointA midpointB = [inner, inner, inner, inner] := by decide
+
+def baseMeasure : Int := origin.sqDist midpointC
+
+def measureA : Int := origin.sqDist midpointC / baseMeasure
+def measureB : Int := origin.sqDist vertexA / baseMeasure
+def measureC : Int := vertexA.sqDist midpointA / baseMeasure
+def measureD : Int := vertexA.sqDist vertexB / baseMeasure
+
+def reciprocalSequence : List Int :=
+  [measureB - measureA, measureA + measureB, measureC - measureA,
+   measureA + measureD, measureC + measureD]
+
+theorem reciprocal_fibonacci :
+    reciprocalSequence = [3, 5, 8, 13, 21] ∧
+    measureB - measureA = measureD - measureC ∧
+    measureA + measureB = measureC - measureB ∧
+    measureC - measureA = measureD - measureB ∧
+    measureA + measureD = measureB + measureC ∧
+    (measureB - measureA) + (measureA + measureB) = measureC - measureA ∧
+    (measureA + measureB) + (measureC - measureA) = measureA + measureD ∧
+    (measureC - measureA) + (measureA + measureD) = measureC + measureD := by decide
+
+def totalMeasure : Int := measureA + measureB + measureC + measureD
+def complement (m : Int) : Int := measureA + measureD - m
+
+theorem reciprocal_pairs :
+    [(measureA + measureB, measureC + measureD),
+     (measureA + measureC, measureB + measureD),
+     (measureA + measureD, measureB + measureC)] = [(5, 21), (10, 16), (13, 13)] ∧
+    [complement measureA, complement measureB, complement measureC, complement measureD] =
+      [measureD, measureC, measureB, measureA] ∧
+    totalMeasure = 26 ∧
+    [7 * (measureC - measureA), 7 * (measureB + measureD), 7 * (measureD + measureD)] =
+      [56, 112, 168] := by decide
+
+theorem construction_counts :
+    56 * 2 = (112 : Nat) ∧ 56 * 3 = 168 ∧ 168 - 56 = 112 ∧
+    9 + 3 * 4 = 21 ∧ 21 * 2 = 42 ∧ 21 * 4 = 84 ∧ 84 * 2 = 168 ∧
+    84 / 4 = 21 ∧ 21 / 3 = 7 ∧ 7 / 7 = 1 := by decide
+
+/-- Successive ratios are represented by integer pairs. Their update uses
+only (a,b) ↦ (b,a+b). -/
+theorem fibonacci_ratio_pair_steps :
+    let ratios := reciprocalSequence.zip (reciprocalSequence.drop 1)
+    ratios = [(3, 5), (5, 8), (8, 13), (13, 21)] ∧
+    (ratios.dropLast.map fun (a, b) => (b, a + b)) = ratios.drop 1 := by decide
+
+/-- Coefficients `a + bg`, with the exact golden relation `g² = 1 - g`. -/
+structure GoldenMeasure where
+  constant : Int
+  coefficient : Int
+  deriving DecidableEq
+
+def goldenRatio : GoldenMeasure := ⟨0, 1⟩
+
+def GoldenMeasure.add (p q : GoldenMeasure) : GoldenMeasure :=
+  ⟨p.constant + q.constant, p.coefficient + q.coefficient⟩
+
+def GoldenMeasure.mul (p q : GoldenMeasure) : GoldenMeasure :=
+  let product := p.coefficient * q.coefficient
+  ⟨p.constant * q.constant + product,
+    p.constant * q.coefficient + p.coefficient * q.constant - product⟩
+
+theorem golden_ratio_identities :
+    let unit : GoldenMeasure := ⟨1, 0⟩
+    let square := goldenRatio.mul goldenRatio
+    goldenRatio.add square = unit ∧ (unit.add goldenRatio).mul goldenRatio = unit ∧
+    goldenRatio.mul (unit.add goldenRatio) = unit := by decide
+
 def LatticePoint.rotate120 (p : LatticePoint) : LatticePoint := ⟨p.z, p.x, p.y⟩
 
 def LatticePoint.rotateTurns (p : LatticePoint) : Nat → LatticePoint
@@ -188,6 +343,95 @@ theorem opposing_equilateral_triangles :
     e.dot w = 0 ∧ w.dot w = 3 * e.dot e ∧
     vertexA.sqDist origin = 24 ∧ opposingVertexA.sqDist opposingOrigin = 24 ∧
     midpointA.sqDist origin = 6 ∧ midpointA.sqDist opposingOrigin = 6 := by decide
+
+structure LatticeTriangle where
+  a : LatticePoint
+  b : LatticePoint
+  c : LatticePoint
+  deriving DecidableEq
+
+namespace LatticeTriangle
+
+/-- A grid point at exact barycentric coordinates ((n-i-j)/n, i/n, j/n).
+All calls in the construction have integral coordinates at the chosen scale. -/
+def gridPoint (t : LatticeTriangle) (n i j : Nat) : LatticePoint :=
+  (((t.a.scale ((n : Int) - i - j)).add (t.b.scale i)).add (t.c.scale j)).div n
+
+/-- The two orientations of the triangular grid inside the parent triangle. -/
+def subdivide (t : LatticeTriangle) (n : Nat) : List LatticeTriangle :=
+  (List.range n).flatMap fun i =>
+    (List.range (n - i)).flatMap fun j =>
+      let p := t.gridPoint n
+      let up : LatticeTriangle := ⟨p i j, p (i + 1) j, p i (j + 1)⟩
+      if i + j + 1 < n then
+        [up, ⟨p (i + 1) j, p i (j + 1), p (i + 1) (j + 1)⟩]
+      else [up]
+
+def equilateral (t : LatticeTriangle) : Bool :=
+  let ab := t.a.sqDist t.b
+  0 < ab && ab == t.b.sqDist t.c && ab == t.c.sqDist t.a
+
+end LatticeTriangle
+
+/-- The original vertices are scaled by four to keep every refined vertex integral. -/
+def scaledTriangle : LatticeTriangle :=
+  ⟨vertexA.scale 4, vertexB.scale 4, vertexC.scale 4⟩
+
+def initialFour : List LatticeTriangle := scaledTriangle.subdivide 2
+
+def triangles21 : List LatticeTriangle :=
+  initialFour.flatMap fun t =>
+    let atCorner := [t.a, t.b, t.c].any fun p =>
+      decide (p = scaledTriangle.a ∨ p = scaledTriangle.b ∨ p = scaledTriangle.c)
+    t.subdivide (if atCorner then 2 else 3)
+
+def triangles84 : List LatticeTriangle := triangles21.flatMap fun t => t.subdivide 2
+
+theorem subdivisions_certificate :
+    initialFour.length = 4 ∧
+    triangles21.length = 21 ∧ triangles21.Nodup ∧
+    triangles21.all LatticeTriangle.equilateral = true ∧
+    triangles84.length = 84 ∧ triangles84.Nodup ∧
+    triangles84.all LatticeTriangle.equilateral = true := by decide
+
+/-- The edge length in unit lattice steps, for the aligned grid triangles. -/
+private def edgeSteps (t : LatticeTriangle) : Nat :=
+  ((t.a.x - t.b.x).natAbs + (t.a.y - t.b.y).natAbs + (t.a.z - t.b.z).natAbs) / 2
+
+theorem subdivisions_elementary_cell_counts :
+    edgeSteps scaledTriangle = 24 ∧
+    (triangles21.map (fun t => edgeSteps t ^ 2)).sum = 576 ∧
+    (triangles84.map (fun t => edgeSteps t ^ 2)).sum = 576 := by decide
+
+private def pointCode (p : LatticePoint) : Nat := ((p.x * 25 + p.y) * 25 + p.z).toNat
+
+private def insertVertex (p : LatticePoint) : List LatticePoint → List LatticePoint
+  | [] => [p]
+  | q :: rest =>
+    if pointCode p ≤ pointCode q then p :: q :: rest else q :: insertVertex p rest
+
+/-- Partition on each bit from most significant to least significant. -/
+private def sortCells : Nat → Nat → List (Nat × List LatticePoint) → List (Nat × List LatticePoint)
+  | 0, _, cells => cells
+  | _ + 1, _, [] => []
+  | _ + 1, _, [cell] => [cell]
+  | bits + 1, mask, a :: b :: rest =>
+    let (left, right) := (a :: b :: rest).partition (fun c => c.1 &&& mask == 0)
+    sortCells bits (mask / 2) left ++ sortCells bits (mask / 2) right
+
+/-- Vertex-order-independent unit cells, in one common order for comparison. -/
+private def unitCells (ts : List LatticeTriangle) : List (List LatticePoint) :=
+  let keyed := (ts.flatMap fun t => t.subdivide (edgeSteps t)).map fun t =>
+    let vertices := [t.a, t.b, t.c].foldr insertVertex []
+    (vertices.foldl (fun acc p => 15625 * acc + pointCode p) 0, vertices)
+  (sortCells 42 (2 ^ 41) keyed).map Prod.snd
+
+/-- Executable comparison of the complete cell lists of the subdivisions. -/
+def subdivisionsSameGridCheck : Bool :=
+  decide ((unitCells [scaledTriangle]).length = 576 ∧
+    (unitCells [scaledTriangle]).Nodup ∧
+    unitCells triangles21 = unitCells [scaledTriangle] ∧
+    unitCells triangles84 = unitCells [scaledTriangle])
 
 /-- The two circle equations in the common coordinates, with denominators cleared. -/
 def positiveCircle (u v width : Nat) : Prop :=
@@ -283,6 +527,169 @@ theorem wave_common_point (p : WavePair) (h : p.position = p.opposingPosition) :
   have hhalf := (wave_forward_reverse_contact p).mp h
   exact ⟨hhalf, h ▸ hhalf, rfl, rfl⟩
 
+def WavePair.reflected (p : WavePair) : WavePair :=
+  ⟨p.opposingX, p.x, p.height,
+    fun h => p.widthNonzero ((Nat.add_comm p.x p.opposingX).trans h), p.heightNonzero⟩
+
+theorem wave_reflection_involution (p : WavePair) : p.reflected.reflected = p := by
+  cases p
+  rfl
+
+theorem wave_reflection_exchanges_positions (p : WavePair) :
+    p.reflected.position = p.opposingPosition ∧
+    p.reflected.opposingPosition = p.position := by
+  unfold WavePair.position WavePair.opposingPosition WavePair.width WavePair.reflected
+  rw [Nat.add_comm p.opposingX p.x]
+  exact ⟨rfl, rfl⟩
+
+/-- The seven positive side lengths have a shared positive denominator.
+The stored tails represent the numerators minus one, in path order. -/
+structure SevenTrianglePath where
+  first : Nat
+  second : Nat
+  third : Nat
+  fourth : Nat
+  fifth : Nat
+  sixth : Nat
+  seventh : Nat
+  denominatorTail : Nat
+
+def SevenTrianglePath.rotate (p : SevenTrianglePath) : SevenTrianglePath :=
+  ⟨p.second, p.third, p.fourth, p.fifth, p.sixth, p.seventh, p.first, p.denominatorTail⟩
+
+def SevenTrianglePath.schedule (p : SevenTrianglePath) : Nat → SevenTrianglePath
+  | 0 => p
+  | n + 1 => (p.schedule n).rotate
+
+def SevenTrianglePath.sideNumerator (p : SevenTrianglePath) (n : Nat) : Nat :=
+  (p.schedule n).first + 1
+
+theorem SevenTrianglePath.side_repeats (p : SevenTrianglePath) (n : Nat) :
+    p.sideNumerator (n + 7) = p.sideNumerator n := rfl
+
+def SevenTrianglePath.heightNumerator (p : SevenTrianglePath) : Nat → Nat
+  | 0 => 0
+  | n + 1 => p.heightNumerator n + p.sideNumerator n
+
+def SevenTrianglePath.crossingHeight (p : SevenTrianglePath) (n : Nat) : Measure :=
+  ⟨p.heightNumerator n, p.denominatorTail + 1⟩
+
+theorem SevenTrianglePath.crossing_height_zero (p : SevenTrianglePath) :
+    p.crossingHeight 0 = ⟨0, p.denominatorTail + 1⟩ := rfl
+
+theorem SevenTrianglePath.crossing_height_step (p : SevenTrianglePath) (n : Nat) :
+    p.heightNumerator n < p.heightNumerator (n + 1) :=
+  Nat.lt_add_of_pos_right (Nat.succ_pos _)
+
+theorem SevenTrianglePath.crossing_height_seven (p : SevenTrianglePath) :
+    p.heightNumerator 7 =
+      [p.first, p.second, p.third, p.fourth, p.fifth, p.sixth, p.seventh].foldl
+        (fun height tail => height + (tail + 1)) 0 := rfl
+
+theorem SevenTrianglePath.crossing_height_next_block (p : SevenTrianglePath) (n : Nat) :
+    p.heightNumerator (n + 7) = p.heightNumerator n + p.heightNumerator 7 := by
+  induction n with
+  | zero => exact (Nat.zero_add _).symm
+  | succ n ih =>
+    rw [Nat.succ_add]
+    change p.heightNumerator (n + 7) + p.sideNumerator (n + 7) =
+      (p.heightNumerator n + p.sideNumerator n) + p.heightNumerator 7
+    rw [ih, p.side_repeats n, Nat.add_assoc, Nat.add_comm (p.heightNumerator 7), ← Nat.add_assoc]
+
+theorem SevenTrianglePath.crossing_height_next_cycle (p : SevenTrianglePath) (n : Nat) :
+    p.heightNumerator (n + 14) = p.heightNumerator n + 2 * p.heightNumerator 7 := by
+  change p.heightNumerator ((n + 7) + 7) = _
+  rw [p.crossing_height_next_block (n + 7), p.crossing_height_next_block n, Nat.add_assoc]
+  rw [Nat.mul_comm 2, Nat.mul_succ, Nat.mul_one]
+
+def lobeSide : Nat → Bool
+  | 0 => true
+  | n + 1 => !(lobeSide n)
+
+theorem lobe_side_next_block (n : Nat) : lobeSide (n + 7) = !(lobeSide n) := by
+  change (Bool.not (Bool.not (Bool.not (Bool.not (Bool.not (Bool.not (Bool.not (lobeSide n)))))))) =
+    Bool.not (lobeSide n)
+  cases lobeSide n <;> rfl
+
+/-- An equilateral wave triangle in coordinates relative to `x = 1/2`.
+The base runs from `height` to `height + side`, and the apex has doubled
+ordinate `2 * height + side` and doubled transverse magnitude `side`. -/
+structure WaveTriangle where
+  height : Nat
+  side : Nat
+  right : Bool
+  denominator : Nat
+
+def WaveTriangle.reflectedShift (t : WaveTriangle) (offset : Nat) : WaveTriangle :=
+  ⟨t.height + offset, t.side, !t.right, t.denominator⟩
+
+def SevenTrianglePath.crossingTriangle (p : SevenTrianglePath) (n : Nat) : WaveTriangle :=
+  ⟨p.heightNumerator n, p.sideNumerator n, lobeSide n, p.denominatorTail + 1⟩
+
+theorem SevenTrianglePath.crossing_triangle_next_block (p : SevenTrianglePath) (n : Nat) :
+    p.crossingTriangle (n + 7) = (p.crossingTriangle n).reflectedShift (p.heightNumerator 7) := by
+  unfold crossingTriangle WaveTriangle.reflectedShift
+  rw [p.crossing_height_next_block, p.side_repeats, lobe_side_next_block]
+
+theorem SevenTrianglePath.crossing_fixed (p : SevenTrianglePath) (n : Nat) :
+    let contact : WavePair := ⟨1, 1, p.crossingHeight n, by decide, fun h => Nat.noConfusion h⟩
+    contact.reflected = contact ∧ (contact.position.1).same ⟨1, 2⟩ := ⟨rfl, rfl⟩
+
+theorem WaveTriangle.equal_squared_sides (t : WaveTriangle) :
+    let d := t.side
+    (2 * d) * (2 * d) = 3 * (d * d) + d * d := by
+  intro d
+  have double (n : Nat) : 2 * n = n + n := by rw [Nat.mul_comm 2, Nat.mul_succ, Nat.mul_one]
+  have twiceProduct : (d + d) * d = (d * d) + (d * d) :=
+    (Nat.mul_comm _ _).trans (Nat.mul_add _ _ _)
+  rw [double d, Nat.mul_add, twiceProduct, Nat.mul_comm 3, Nat.mul_succ, ← double (d * d),
+    Nat.mul_comm (d * d) 2, Nat.add_assoc, double (d * d)]
+
+/-- Exact membership in the filled triangle. `x` is the unsigned transverse
+numerator with orientation `right`. Both coordinates use the denominator
+`2 * t.denominator * (scaleTail + 1)`. -/
+def WaveTriangle.contains (t : WaveTriangle) (right : Bool) (x y scaleTail : Nat) : Prop :=
+  let scale := 2 * (scaleTail + 1)
+  (x = 0 ∨ right = t.right) ∧
+    t.height * scale + x ≤ y ∧ y + x ≤ (t.height + t.side) * scale
+
+theorem adjacent_equilateral_triangles_meet_at_contact (first second : WaveTriangle)
+    (consecutive : second.height = first.height + first.side)
+    (right : Bool) (x y scaleTail : Nat) :
+    first.contains right x y scaleTail ∧ second.contains right x y scaleTail ↔
+      x = 0 ∧ y = second.height * (2 * (scaleTail + 1)) := by
+  let scale := 2 * (scaleTail + 1)
+  constructor
+  · intro ⟨p, q⟩
+    have above : second.height * scale ≤ y := Nat.le_trans (Nat.le_add_right _ _) q.2.1
+    have below : y ≤ second.height * scale := by
+      have bound := p.2.2
+      change y + x ≤ (first.height + first.side) * scale at bound
+      rw [← consecutive] at bound
+      exact Nat.le_trans (Nat.le_add_right _ _) bound
+    have hy := Nat.le_antisymm below above
+    have hx : second.height * scale + x = second.height * scale + 0 :=
+      Nat.le_antisymm (Nat.le_trans q.2.1 below) (Nat.le_add_right _ _)
+    exact ⟨cancel_add_left _ hx, hy⟩
+  · intro ⟨hx, hy⟩
+    subst x
+    subst y
+    have hfirst : first.height ≤ second.height :=
+      consecutive ▸ Nat.le_add_right first.height first.side
+    have hlast : second.height ≤ second.height + second.side := Nat.le_add_right _ _
+    have htop : second.height * scale ≤ (first.height + first.side) * scale :=
+      (congrArg (· * scale) consecutive) ▸ Nat.le_refl (second.height * scale)
+    exact ⟨⟨Or.inl rfl, Nat.mul_le_mul_right scale hfirst,
+      htop⟩,
+      ⟨Or.inl rfl, Nat.le_refl _, Nat.mul_le_mul_right scale hlast⟩⟩
+
+theorem SevenTrianglePath.filled_triangles_meet_at_contact (p : SevenTrianglePath)
+    (n : Nat) (right : Bool) (x y scaleTail : Nat) :
+    (p.crossingTriangle n).contains right x y scaleTail ∧
+      (p.crossingTriangle (n + 1)).contains right x y scaleTail ↔
+        x = 0 ∧ y = p.heightNumerator (n + 1) * (2 * (scaleTail + 1)) :=
+  adjacent_equilateral_triangles_meet_at_contact _ _ rfl _ _ _ _
+
 /-- The two sides of an exact signed quantity, compared by cross addition. -/
 structure SignedMeasure where
   positive : Nat
@@ -339,6 +746,36 @@ theorem wave_squared_deviation (p : WavePair) (heightNumerator : Nat) :
   change (a + b) + (c + d) = (a + c) + (d + b)
   exact (sum_cross a b c d).trans (congrArg ((a + c) + ·) (Nat.add_comm b d))
 
+/-- The squared magnitude of `(s - 1) / s` in homogeneous coordinates,
+where the height numerator has the same scale as the two transverse numerators. -/
+def WavePair.reciprocalCoordinateNormSq (p : WavePair) (heightNumerator : Nat) : Measure :=
+  let tSq := heightNumerator * heightNumerator
+  ⟨p.opposingX * p.opposingX + tSq, p.x * p.x + tSq⟩
+
+private theorem nat_square_eq {a b : Nat} (h : a * a = b * b) : a = b := by
+  have squareLt {x y : Nat} (lt : x < y) : x * x < y * y :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right x (Nat.le_of_lt lt))
+      (Nat.mul_lt_mul_of_pos_left lt (Nat.lt_of_le_of_lt (Nat.zero_le x) lt))
+  exact Nat.le_antisymm
+    (Nat.le_of_not_gt (fun lt => Nat.lt_irrefl _ (h ▸ squareLt lt)))
+    (Nat.le_of_not_gt (fun lt => Nat.lt_irrefl _ (h ▸ squareLt lt)))
+
+theorem wave_reciprocal_coordinate_unit_iff (p : WavePair) (heightNumerator : Nat) :
+    (p.reciprocalCoordinateNormSq heightNumerator).same ⟨1, 1⟩ ↔
+      (p.position.1).same ⟨1, 2⟩ := by
+  let measure := p.reciprocalCoordinateNormSq heightNumerator
+  have sameEq : measure.same ⟨1, 1⟩ ↔ measure.numerator = measure.denominator := by
+    change (measure.numerator * 1 = 1 * measure.denominator) ↔ _
+    rw [Nat.mul_one, Nat.one_mul]
+  refine Iff.trans sameEq (Iff.trans ?_ (wave_forward_reverse_contact p))
+  constructor
+  · intro h
+    have hx : p.opposingX = p.x := nat_square_eq (cancel_add_right (heightNumerator * heightNumerator) h)
+    exact congrArg (fun x => ((⟨x, p.width⟩ : Measure), p.height)) hx.symm
+  · intro h
+    have hx := congrArg (fun q : Measure × Measure => q.1.numerator) h
+    exact congrArg (fun x => x * x + heightNumerator * heightNumerator) hx.symm
+
 def SignedMeasure.add (a b : SignedMeasure) : SignedMeasure :=
   ⟨a.positive + b.positive, a.negative + b.negative⟩
 
@@ -350,6 +787,59 @@ def SignedMeasure.mul (a b : SignedMeasure) : SignedMeasure :=
    a.positive * b.negative + a.negative * b.positive⟩
 
 def SignedMeasure.neg (a : SignedMeasure) : SignedMeasure := ⟨a.negative, a.positive⟩
+
+def WaveTriangle.apexDisplacement (t : WaveTriangle) : SignedMeasure :=
+  if t.right then ⟨t.side, 0⟩ else ⟨0, t.side⟩
+
+theorem WaveTriangle.reflected_apex_displacement (t : WaveTriangle) (offset : Nat) :
+    (t.reflectedShift offset).apexDisplacement = t.apexDisplacement.neg := by
+  obtain ⟨height, side, right, denominator⟩ := t
+  cases right <;> rfl
+
+theorem SevenTrianglePath.crossing_block_displacement_cancels (p : SevenTrianglePath) (n : Nat) :
+    ((p.crossingTriangle n).apexDisplacement.add (p.crossingTriangle (n + 7)).apexDisplacement).same
+      ⟨0, 0⟩ := by
+  rw [p.crossing_triangle_next_block, WaveTriangle.reflected_apex_displacement]
+  let d := (p.crossingTriangle n).apexDisplacement
+  exact (signed_same_zero_iff _).mpr (Nat.add_comm d.positive d.negative)
+
+def SevenTrianglePath.crossingCycleDisplacement (p : SevenTrianglePath) (cycle : Nat) :
+    Nat → SignedMeasure
+  | 0 => ⟨0, 0⟩
+  | pairs + 1 =>
+    let n := 14 * cycle + pairs
+    let d := (p.crossingTriangle n).apexDisplacement.add (p.crossingTriangle (n + 7)).apexDisplacement
+    (p.crossingCycleDisplacement cycle pairs).add d
+
+theorem SevenTrianglePath.crossing_cycle_balance (p : SevenTrianglePath) (cycle pairs : Nat) :
+    (p.crossingCycleDisplacement cycle pairs).same ⟨0, 0⟩ := by
+  induction pairs with
+  | zero => rfl
+  | succ pairs ih =>
+    let n := 14 * cycle + pairs
+    have hpair := p.crossing_block_displacement_cancels n
+    have hsum := (signed_same_zero_iff _).mp ih
+    have hlast := (signed_same_zero_iff _).mp hpair
+    apply (signed_same_zero_iff _).mpr
+    change (p.crossingCycleDisplacement cycle pairs).positive + _ =
+      (p.crossingCycleDisplacement cycle pairs).negative + _
+    rw [hsum, hlast]
+
+def SevenTrianglePath.completedCycleDisplacement (p : SevenTrianglePath) : Nat → SignedMeasure
+  | 0 => ⟨0, 0⟩
+  | cycles + 1 => (p.completedCycleDisplacement cycles).add (p.crossingCycleDisplacement cycles 7)
+
+theorem SevenTrianglePath.completed_cycles_balance (p : SevenTrianglePath) (cycles : Nat) :
+    (p.completedCycleDisplacement cycles).same ⟨0, 0⟩ := by
+  induction cycles with
+  | zero => rfl
+  | succ cycles ih =>
+    have hsum := (signed_same_zero_iff _).mp ih
+    have hcycle := (signed_same_zero_iff _).mp (p.crossing_cycle_balance cycles 7)
+    apply (signed_same_zero_iff _).mpr
+    change (p.completedCycleDisplacement cycles).positive + _ =
+      (p.completedCycleDisplacement cycles).negative + _
+    rw [hsum, hcycle]
 
 private theorem signed_opposing_equal_iff_zero (a : SignedMeasure) :
     a.same a.neg ↔ a.same ⟨0, 0⟩ := by
@@ -536,13 +1026,18 @@ def ExactFraction.neg (q : ExactFraction) : ExactFraction :=
   ⟨q.numerator.neg, q.denominatorTail⟩
 
 def ExactFraction.add (a b : ExactFraction) : ExactFraction :=
-  ⟨(scaleNumerator b.denominator a.numerator).add (scaleNumerator a.denominator b.numerator),
-    a.denominatorTail * b.denominator + b.denominatorTail⟩
+  match b.numerator with
+  | ⟨0, 0⟩ => a
+  | _ =>
+    ⟨(scaleNumerator b.denominator a.numerator).add (scaleNumerator a.denominator b.numerator),
+      a.denominatorTail * b.denominator + b.denominatorTail⟩
 
 def ExactFraction.sub (a b : ExactFraction) : ExactFraction := a.add b.neg
 
 def ExactFraction.mul (a b : ExactFraction) : ExactFraction :=
-  ⟨a.numerator.mul b.numerator, a.denominatorTail * b.denominator + b.denominatorTail⟩
+  match b.numerator with
+  | ⟨0, 0⟩ => ofNat 0
+  | _ => ⟨a.numerator.mul b.numerator, a.denominatorTail * b.denominator + b.denominatorTail⟩
 
 def ExactFraction.divideBySucc (q : ExactFraction) (n : Nat) : ExactFraction :=
   ⟨q.numerator, q.denominatorTail * (n + 1) + n⟩
@@ -552,8 +1047,69 @@ def ExactFraction.lt (a b : ExactFraction) : Prop :=
     b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
 
 def ExactFraction.close (a b : ExactFraction) (precision : Nat) : Prop :=
-  let bound := (ofNat 1).divideBySucc precision
-  (a.sub b).lt bound ∧ (b.sub a).lt bound
+  let forward := a.numerator.positive * b.denominator + b.numerator.negative * a.denominator
+  let backward := b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
+  let width := a.denominator * b.denominator
+  let scale := precision + 1
+  forward * scale < backward * scale + width ∧ backward * scale < forward * scale + width
+
+def ExactFraction.double (a : ExactFraction) : ExactFraction :=
+  ⟨a.numerator.add a.numerator, a.denominatorTail⟩
+
+private theorem close_zero_bounds (a : ExactFraction) (p : Nat) :
+    a.close (ExactFraction.ofNat 0) p ↔
+      a.numerator.positive * (p + 1) < a.numerator.negative * (p + 1) + a.denominator ∧
+      a.numerator.negative * (p + 1) < a.numerator.positive * (p + 1) + a.denominator := by
+  unfold ExactFraction.close
+  change ((a.numerator.positive * 1 + 0 * a.denominator) * (p + 1) <
+      (0 * a.denominator + a.numerator.negative * 1) * (p + 1) + a.denominator * 1 ∧
+      (0 * a.denominator + a.numerator.negative * 1) * (p + 1) <
+        (a.numerator.positive * 1 + 0 * a.denominator) * (p + 1) + a.denominator * 1) ↔ _
+  rw [Nat.zero_mul, Nat.add_zero, Nat.zero_add, Nat.mul_one, Nat.mul_one, Nat.mul_one]
+
+private theorem double_close_zero (a : ExactFraction) (p : Nat) :
+    a.double.close (ExactFraction.ofNat 0) p ↔ a.close (ExactFraction.ofNat 0) (p + p + 1) := by
+  refine Iff.trans (close_zero_bounds a.double p)
+    (Iff.trans ?_ (close_zero_bounds a (p + p + 1)).symm)
+  have twice (n : Nat) : (n + n) * (p + 1) = n * (p + p + 1 + 1) := by
+    calc
+      (n + n) * (p + 1) = (p + 1) * (n + n) := Nat.mul_comm _ _
+      _ = (p + 1) * n + (p + 1) * n := Nat.mul_add _ _ _
+      _ = n * (p + 1) + n * (p + 1) := by rw [Nat.mul_comm (p + 1) n]
+      _ = n * ((p + 1) + (p + 1)) := (Nat.mul_add _ _ _).symm
+      _ = n * (p + p + 1 + 1) := by rw [Nat.succ_add, Nat.add_succ p p]
+  change ((a.numerator.positive + a.numerator.positive) * (p + 1) <
+      (a.numerator.negative + a.numerator.negative) * (p + 1) + a.denominator ∧
+      (a.numerator.negative + a.numerator.negative) * (p + 1) <
+        (a.numerator.positive + a.numerator.positive) * (p + 1) + a.denominator) ↔ _
+  rw [twice, twice]
+
+private theorem nat_gap {a b : Nat} (h : a ≤ b) : ∃ gap : Nat, b = a + gap := by
+  induction h with
+  | refl => exact ⟨0, rfl⟩
+  | step _ ih =>
+    obtain ⟨gap, eq⟩ := ih
+    exact ⟨gap + 1, congrArg Nat.succ eq⟩
+
+private theorem widen_scaled_bound (a b width small large : Nat) (positive : 0 < width)
+    (hscale : small ≤ large) (h : a * large < b * large + width) :
+    a * small < b * small + width := by
+  cases Nat.le_total a b with
+  | inl hab => exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ hab) (Nat.lt_add_of_pos_right positive)
+  | inr hba =>
+    obtain ⟨gap, eq⟩ := nat_gap hba
+    have distribute (scale : Nat) : (b + gap) * scale = b * scale + gap * scale := by
+      rw [Nat.mul_comm _ scale, Nat.mul_add, Nat.mul_comm scale b, Nat.mul_comm scale gap]
+    rw [eq, distribute] at h ⊢
+    have hgap : gap * large < width := Nat.lt_of_add_lt_add_left h
+    exact Nat.add_lt_add_left (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ hscale) hgap) _
+
+private theorem exact_close_zero_weaken (a : ExactFraction) {p q : Nat} (h : p ≤ q)
+    (close : a.close (ExactFraction.ofNat 0) q) : a.close (ExactFraction.ofNat 0) p := by
+  have bounds := (close_zero_bounds a q).mp close
+  exact (close_zero_bounds a p).mpr
+    ⟨widen_scaled_bound _ _ _ _ _ (Nat.succ_pos _) (Nat.succ_le_succ h) bounds.1,
+      widen_scaled_bound _ _ _ _ _ (Nat.succ_pos _) (Nat.succ_le_succ h) bounds.2⟩
 
 structure ComplexFraction where
   re : ExactFraction
@@ -566,6 +1122,8 @@ def ComplexFraction.add (a b : ComplexFraction) : ComplexFraction := ⟨a.re.add
 def ComplexFraction.sub (a b : ComplexFraction) : ComplexFraction := ⟨a.re.sub b.re, a.im.sub b.im⟩
 
 def ComplexFraction.neg (z : ComplexFraction) : ComplexFraction := ⟨z.re.neg, z.im.neg⟩
+
+def ComplexFraction.double (z : ComplexFraction) : ComplexFraction := ⟨z.re.double, z.im.double⟩
 
 def ComplexFraction.conj (z : ComplexFraction) : ComplexFraction := ⟨z.re, z.im.neg⟩
 
@@ -640,7 +1198,8 @@ def ReciprocalSeriesEqualsOne (s : ComplexSequence) : Prop :=
   ReciprocalSeriesLimit (fun terms precision => reciprocalSeriesPartial s precision terms)
     (fun _ => ComplexFraction.ofNat 1)
 
-/-- The graph of zeta on the open strip in the form `1 - E(s) = (1 - 2^(1-s)) ζ(s)`. -/
+/-- The reciprocal-series relation for a zeta value on the open strip,
+in the form `1 - E(s) = (1 - 2^(1-s)) ζ(s)`. -/
 def ReciprocalZetaValue (s value : ComplexSequence) : Prop :=
   OpenCriticalStrip s ∧
     ReciprocalSeriesLimit (fun terms precision => reciprocalSeriesPartial s precision terms)
@@ -650,6 +1209,11 @@ def ReciprocalZetaValue (s value : ComplexSequence) : Prop :=
           (negativePowerPartial 2 s precision))
         one.sub (factor.mul (value precision)))
 
+theorem reciprocal_zeta_zero_iff_series_one (s : ComplexSequence) :
+    ReciprocalZetaValue s (fun _ => ComplexFraction.ofNat 0) ↔
+      OpenCriticalStrip s ∧ ReciprocalSeriesEqualsOne s :=
+  Iff.rfl
+
 /-- `F = (1 - s̅) E(s) - s E(1 - s̅)` before taking the two limits. -/
 def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) : ComplexFraction :=
   let reflected := reciprocalPoint s
@@ -658,12 +1222,33 @@ def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) :
 
 /-- `F = -F`, expressed by the two opposing cross-multiplied orientations. -/
 def ReciprocalOrientationsEqual (s : ComplexSequence) : Prop :=
-  ReciprocalSeriesLimit (fun terms precision =>
-    let F := crossMultipliedSeriesPartial s terms precision
-    F.sub F.neg) (fun _ => ComplexFraction.ofNat 0)
+  ReciprocalSeriesLimit (fun terms precision => (crossMultipliedSeriesPartial s terms precision).double)
+    (fun _ => ComplexFraction.ofNat 0)
 
 def ReciprocalDisplacementZero (s : ComplexSequence) : Prop :=
   ReciprocalSeriesLimit (crossMultipliedSeriesPartial s) (fun _ => ComplexFraction.ofNat 0)
+
+theorem reciprocal_series_orientations_equal_iff_zero (s : ComplexSequence) :
+    ReciprocalOrientationsEqual s ↔ ReciprocalDisplacementZero s := by
+  constructor
+  · intro doubled p
+    obtain ⟨outer, houter⟩ := doubled p
+    refine ⟨outer, fun terms hterms => ?_⟩
+    obtain ⟨inner, hinner⟩ := houter terms hterms
+    refine ⟨inner, fun precision hprecision => ?_⟩
+    let value := crossMultipliedSeriesPartial s terms precision
+    have hclose := hinner precision hprecision
+    have hp : p ≤ p + p + 1 := Nat.le_trans (Nat.le_add_right p p) (Nat.le_succ _)
+    exact ⟨exact_close_zero_weaken value.re hp ((double_close_zero value.re p).mp hclose.1),
+      exact_close_zero_weaken value.im hp ((double_close_zero value.im p).mp hclose.2)⟩
+  · intro zero p
+    obtain ⟨outer, houter⟩ := zero (p + p + 1)
+    refine ⟨outer, fun terms hterms => ?_⟩
+    obtain ⟨inner, hinner⟩ := houter terms hterms
+    refine ⟨inner, fun precision hprecision => ?_⟩
+    let value := crossMultipliedSeriesPartial s terms precision
+    have hclose := hinner precision hprecision
+    exact ⟨(double_close_zero value.re p).mpr hclose.1, (double_close_zero value.im p).mpr hclose.2⟩
 
 /-- The exact contact chain on the reflected analytic zero pair. -/
 def ReciprocalAnalyticContactStatement : Prop :=
@@ -672,10 +1257,32 @@ def ReciprocalAnalyticContactStatement : Prop :=
       (ReciprocalOrientationsEqual s ↔ ReciprocalDisplacementZero s) ∧
       (ReciprocalDisplacementZero s ↔ ReciprocalCommonContact s)
 
+theorem reciprocal_analytic_contact_statement_iff :
+    ReciprocalAnalyticContactStatement ↔
+      ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
+        ReciprocalSeriesEqualsOne s → ReciprocalSeriesEqualsOne (reciprocalPoint s) →
+          (ReciprocalDisplacementZero s ↔ ReciprocalCommonContact s) := by
+  constructor
+  · intro whole s cauchy strip zero reflectedZero
+    exact (whole s cauchy strip zero reflectedZero).2
+  · intro contact s cauchy strip zero reflectedZero
+    exact ⟨reciprocal_series_orientations_equal_iff_zero s, contact s cauchy strip zero reflectedZero⟩
+
 /-- The supplied RH statement in reciprocal-series form. -/
 def ReciprocalRiemannHypothesis : Prop :=
   ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
     ReciprocalSeriesEqualsOne s → ReciprocalCommonContact s
+
+theorem reciprocal_riemann_hypothesis_iff_zeta_zero_contact :
+    ReciprocalRiemannHypothesis ↔
+      ∀ s : ComplexSequence, IsComplexCauchy s →
+        ReciprocalZetaValue s (fun _ => ComplexFraction.ofNat 0) → ReciprocalCommonContact s := by
+  constructor
+  · intro h s cauchy zero
+    obtain ⟨strip, series⟩ := (reciprocal_zeta_zero_iff_series_one s).mp zero
+    exact h s cauchy strip series
+  · intro h s cauchy strip series
+    exact h s cauchy ((reciprocal_zeta_zero_iff_series_one s).mpr ⟨strip, series⟩)
 
 end ReciprocalSeriesStatement
 
