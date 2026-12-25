@@ -1,0 +1,172 @@
+name: Riemann Hypothesis proof status and axiom report
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LEAN_TOOLCHAIN: leanprover/lean4:v4.24.0
+
+jobs:
+  audit:
+    name: Check RH proof status and report every theorem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Lean
+        run: |
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            -o "$RUNNER_TEMP/elan-init.sh"
+          bash "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          "$HOME/.elan/bin/elan" toolchain install "$LEAN_TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build the core Lean file
+        id: build
+        run: |
+          mkdir -p "$RUNNER_TEMP/reciprocal-lean"
+          elan run "$LEAN_TOOLCHAIN" lean --version
+          elan run "$LEAN_TOOLCHAIN" lean \
+            -o "$RUNNER_TEMP/reciprocal-lean/ReciprocalEquilateralGeometry.olean" \
+            ReciprocalEquilateralGeometry.lean
+
+      - name: Report RH proof status, theorem statements, and axiom counts
+        id: report
+        run: |
+          cat > "$RUNNER_TEMP/reciprocal-lean/Audit.lean" <<'LEAN'
+          import ReciprocalEquilateralGeometry
+          import Lean.DeclarationRange
+          import Lean.Util.CollectAxioms
+
+          open Lean Elab Command
+
+          set_option pp.fullNames true
+
+          run_cmd liftTermElabM do
+            let env ← getEnv
+            let some moduleIndex := env.getModuleIdx? `ReciprocalEquilateralGeometry
+              | throwError "The compiled geometry module was not imported"
+            let declarations := env.constants.fold (fun result name info =>
+              if env.getModuleIdxFor? name == some moduleIndex then
+                result.push (name, info)
+              else result) (#[] : Array (Name × ConstantInfo))
+            let names := declarations.filterMap fun (name, info) =>
+              match info with
+              | .thmInfo _ => some name
+              | _ => none
+            let names := names.qsort (fun a b => a.toString < b.toString)
+            let declaredAxioms := declarations.filterMap fun (name, info) =>
+              match info with
+              | .axiomInfo _ => some name
+              | _ => none
+            let mut allAxioms : NameSet := {}
+            let mut sourceAxioms : NameSet := {}
+            let mut sourceAxiomFree := 0
+            let mut generatedAxiomFree := 0
+            let mut sourceDetails := #[]
+            let mut generatedDetails := #[]
+            for name in names do
+              let range ← findDeclarationRanges? name
+              let written := range.isSome && !env.isProjectionFn name
+              let axioms ← collectAxioms name
+              if axioms.isEmpty then
+                if written then
+                  sourceAxiomFree := sourceAxiomFree + 1
+                else
+                  generatedAxiomFree := generatedAxiomFree + 1
+              for axiomName in axioms do
+                allAxioms := allAxioms.insert axiomName
+                if written then
+                  sourceAxioms := sourceAxioms.insert axiomName
+              let signature ← PrettyPrinter.ppSignature name
+              let axiomNames := if axioms.isEmpty then "none"
+                else String.intercalate ", " (axioms.toList.map toString)
+              let displayName := (privateToUserName? name).getD name
+              let status := if axioms.isEmpty then "Axiom-free" else "Uses axioms"
+              let detail := s!"### `{displayName}`\n\n```lean\ntheorem {signature.fmt.pretty 100}\n```\n\nResult: **{status}**  \nAxiom count: {axioms.size}  \nAxioms: {axiomNames}\n"
+              if written then
+                sourceDetails := sourceDetails.push detail
+              else
+                generatedDetails := generatedDetails.push detail
+            let distinct := allAxioms.toList
+            let distinctSource := sourceAxioms.toList
+            let passed := !sourceDetails.isEmpty && distinctSource.isEmpty && declaredAxioms.isEmpty
+            let decision := if passed then "PASS" else "FAIL"
+            let targets : List (String × Name) := [
+              ("Riemann hypothesis in reciprocal-series form",
+                `ReciprocalEquilateralGeometry.ReciprocalRiemannHypothesis),
+              ("Cross-multiplied F contact statement",
+                `ReciprocalEquilateralGeometry.ReciprocalAnalyticContactStatement)]
+            for (heading, target) in targets do
+              IO.println s!"## {heading}\n"
+              let some (.defnInfo statement) := env.find? target
+                | IO.println s!"**Proof status: statement `{target}` missing.**\n"
+                  continue
+              unless env.getModuleIdxFor? target == some moduleIndex do
+                IO.println s!"**Proof status: statement `{target}` is outside the audited module.**\n"
+                continue
+              let body ← PrettyPrinter.ppExpr statement.value
+              IO.println s!"```lean\ndef {target} : Prop :=\n  {body.pretty 100}\n```\n"
+              let mut proofs : Array (Name × Nat) := #[]
+              for name in names do
+                let info ← getConstInfo name
+                if ← Meta.isDefEq info.type (mkConst target) then
+                  proofs := proofs.push (name, (← collectAxioms name).size)
+              if proofs.isEmpty then
+                IO.println "**Proof status: statement present. No theorem of this exact type found.**\n"
+              else
+                let status := if proofs.any (fun (_, count) => count == 0) then
+                  "Axiom-free proof found."
+                else
+                  "Every proof found has axiom dependencies."
+                IO.println s!"**Proof status: {status}**\n"
+                for (name, count) in proofs do
+                  IO.println s!"- `{name}` has {count} axiom dependencies."
+                IO.println ""
+            IO.println s!"## Lean theorem and axiom report\n\n**Decision for written theorems: {decision}**\n\n| Theorems | Checked | Axiom-free | Use axioms |\n| --- | ---: | ---: | ---: |\n| Written | {sourceDetails.size} | {sourceAxiomFree} | {sourceDetails.size - sourceAxiomFree} |\n| Lean-generated | {generatedDetails.size} | {generatedAxiomFree} | {generatedDetails.size - generatedAxiomFree} |\n| Total | {names.size} | {sourceAxiomFree + generatedAxiomFree} | {names.size - sourceAxiomFree - generatedAxiomFree} |\n"
+            IO.println s!"- Distinct axiom dependencies of written theorems: {distinctSource.length}\n- Distinct axiom dependencies across all theorems: {distinct.length}\n- Axioms declared in this module: {declaredAxioms.size}\n"
+            unless distinctSource.isEmpty do
+              IO.println s!"Written-theorem dependencies: {String.intercalate ", " (distinctSource.map toString)}\n"
+            unless distinct.isEmpty do
+              IO.println s!"Dependencies across all theorems: {String.intercalate ", " (distinct.map toString)}\n"
+            unless declaredAxioms.isEmpty do
+              IO.println s!"Declared axioms: {String.intercalate ", " (declaredAxioms.toList.map toString)}\n"
+            IO.println "## Written theorems\n"
+            for detail in sourceDetails do
+              IO.println detail
+            IO.println "## Lean-generated theorem declarations\n"
+            for detail in generatedDetails do
+              IO.println detail
+            unless passed do
+              throwError "The audit requires at least one written theorem, zero axiom dependencies for written theorems, and zero declared axioms"
+          LEAN
+          LEAN_PATH="$RUNNER_TEMP/reciprocal-lean" \
+            elan run "$LEAN_TOOLCHAIN" lean "$RUNNER_TEMP/reciprocal-lean/Audit.lean" \
+            2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize a build failure
+        if: ${{ failure() && steps.report.outcome == 'skipped' }}
+        run: |
+          {
+            echo '## Riemann hypothesis'
+            echo
+            echo '**Proof status: audit unavailable because the Lean setup or build failed.**'
+            echo
+            echo '## Lean theorem and axiom report'
+            echo
+            echo '**Decision: FAIL**'
+            echo
+            echo 'The Lean setup or build failed before the theorem audit ran. Open the failed step for the error.'
+          } >> "$GITHUB_STEP_SUMMARY"
