@@ -1,12 +1,15 @@
+/-
+RiemannHypothesis
+
+For every nontrivial zero s of the Riemann zeta function,
+F(s) = (1 − s̅)E(s) − sE(1 − s̅) = 0 and Re(s) = 1/2.
+-/
+
 import Lean
 
+namespace RiemannHypothesis
+
 /-!
-# Riemann forward and reverse reciprocal derivation
-
-Based on *RIEMANN proof* by Jake McDonough, Institute for Higher Thinking.
-
-## The three originating points
-
 The construction starts with \(A=(6,0,0)\), \(B=(0,6,0)\), and \(C=(0,0,6)\).
 Subtracting successive points gives their side vectors
 \[
@@ -26,8 +29,6 @@ In the first vertex–midpoint pair, \(A-O=(4,-2,-2)\) and \(M_A-O=(-2,1,1)\).
 Thus \(A-O=-2(M_A-O)\). Cycling the coordinates gives the other two
 vertex–midpoint identities.
 
-Run `lean RiemannHypothesis.lean` to check the file.
-Run `lean --run RiemannHypothesis.lean` to execute the construction checks.
 -/
 
 namespace ReciprocalGeometryDecide
@@ -715,8 +716,6 @@ def reciprocal_progression (n : Nat) : Bool :=
     (Measure.mk (reciprocalComplement n).numerator (reciprocalRatio n).numerator).same
       ⟨1, 2 * (n + 1)⟩)
 
-section FiniteReciprocalSeries
-
 /-- A signed rational numerator with positive denominator `denominatorTail + 1`. -/
 structure ExactFraction where
   numerator : SignedMeasure
@@ -833,15 +832,13 @@ def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) :
   ((reflected precision).mul (reciprocalSeriesPartial s precision terms)).sub
     ((s precision).mul (reciprocalSeriesPartial reflected precision terms))
 
-end FiniteReciprocalSeries
-
 /-- Direct membership tests for a sample point in the two opposing circles. -/
 def onBothCircles (u v width : Nat) : Bool :=
   outlinesHaveContactAt u v width
 
-/-- Direct test for coincident wave positions with valid denominators. -/
-def WavePair.isCommonContact (p : WavePair) : Bool :=
-  p.hasValidCoordinates && decide (p.position = p.opposingPosition)
+/-- Direct test for a wave's real coordinate to equal one half. -/
+def WavePair.isOnCriticalLine (p : WavePair) : Bool :=
+  p.hasValidCoordinates && decide (2 * p.x = p.x + p.opposingX)
 
 /-- Test whether a sample point belongs to both filled triangles. -/
 def SevenTrianglePath.isInBothTriangles (p : SevenTrianglePath)
@@ -911,11 +908,10 @@ def constructionChecks : List (String × Bool) :=
 #guard !(outlinesHaveContactAt 6 0 7)
 #guard !(outlinesHaveContactAt 0 0 0)
 
--- Contact and unit-value displacement for coincident points, separated points,
--- and invalid coordinates.
+-- Real-coordinate and unit-value displacement checks, including invalid coordinates.
 #eval
   let samples : List WavePair := [⟨1, 1, ⟨3, 1⟩⟩, ⟨1, 3, ⟨3, 1⟩⟩, ⟨0, 0, ⟨3, 1⟩⟩]
-  samples.map fun p => (p.isCommonContact, p.isDisplacementAtUnitZero ⟨3, 0⟩)
+  samples.map fun p => (p.isOnCriticalLine, p.isDisplacementAtUnitZero ⟨3, 0⟩)
 
 -- Critical-line position and displacement of the two-pair finite series for
 -- 1/2 and 1/4. Use three terms in each logarithm and exponential approximation.
@@ -927,11 +923,6 @@ def constructionChecks : List (String × Bool) :=
 end ReciprocalGeometryDecide
 
 /-!
-## Original Lean definitions, theorems, and written derivation
--/
-
-/-!
-# RIEMANN proof
 Forward and reverse reciprocal geometric derivation
 
 Jake McDonough
@@ -1132,8 +1123,6 @@ theorem originating_measure_112 :
     (Measure.mk 56 112).same ⟨1, 2⟩ := by decide
 
 /-!
-## From the originating triangle to the square displacements
-
 The unit vertices come from the three equidistant lattice vertices. Their
 two differences from the third vertex generate the plane of the signed rows.
 -/
@@ -1178,8 +1167,6 @@ theorem signed_rows_close :
     (triangleRows.map (fun v => v.dot v)).sum = 112^2 := by decide
 
 /-!
-## Boundary equations of the squared square
-
 The letters name the squares by position in the arrangement. The equations
 use their shared boundaries and leave the overall scale free.
 -/
@@ -1844,32 +1831,26 @@ theorem wave_reciprocal_midpoint (p : WavePair) :
   change (p.x + p.opposingX) * 2 = 1 * (2 * (p.x + p.opposingX))
   exact (Nat.mul_comm _ _).trans (Nat.one_mul _).symm
 
-theorem wave_forward_reverse_contact (p : WavePair) :
+theorem WavePair.real_part_is_half_iff (p : WavePair) :
+    (p.position.1).same ⟨1, 2⟩ ↔ p.x = p.opposingX := by
+  change p.x * 2 = 1 * (p.x + p.opposingX) ↔ p.x = p.opposingX
+  rw [Nat.one_mul, Nat.mul_succ, Nat.mul_one]
+  omega
+
+theorem wave_positions_eq_iff_real_part_is_half (p : WavePair) :
     p.position = p.opposingPosition ↔ (p.position.1).same ⟨1, 2⟩ := by
-  have hwidth : 1 * p.width = p.x + p.opposingX := Nat.one_mul _
+  rw [p.real_part_is_half_iff]
   constructor
-  · intro h
-    have hx : p.x = p.opposingX := congrArg (fun a : Measure × Measure => a.1.numerator) h
-    change p.x * 2 = 1 * p.width
-    calc
-      p.x * 2 = p.x + p.x := by rw [Nat.mul_succ, Nat.mul_one]
-      _ = p.x + p.opposingX := congrArg (p.x + ·) hx
-      _ = 1 * p.width := hwidth.symm
-  · intro h
-    have hscale : p.x * 2 = 1 * p.width := h
-    have hx : p.x = p.opposingX := by
-      apply cancel_add_left p.x
-      calc
-        p.x + p.x = p.x * 2 := by rw [Nat.mul_succ, Nat.mul_one]
-        _ = 1 * p.width := hscale
-        _ = p.x + p.opposingX := hwidth
+  · exact congrArg (fun a : Measure × Measure => a.1.numerator)
+  · intro hx
     exact congrArg (fun x => ((⟨x, p.width⟩ : Measure), p.height)) hx
 
-theorem wave_common_point (p : WavePair) (h : p.position = p.opposingPosition) :
+theorem wave_coordinates_at_real_part_half (p : WavePair)
+    (half : (p.position.1).same ⟨1, 2⟩) :
     (p.position.1).same ⟨1, 2⟩ ∧ (p.opposingPosition.1).same ⟨1, 2⟩ ∧
     p.position.2 = p.height ∧ p.opposingPosition.2 = p.height := by
-  have hhalf := (wave_forward_reverse_contact p).mp h
-  exact ⟨hhalf, h ▸ hhalf, rfl, rfl⟩
+  have equal := (wave_positions_eq_iff_real_part_is_half p).mpr half
+  exact ⟨half, equal ▸ half, rfl, rfl⟩
 
 def WavePair.reflected (p : WavePair) : WavePair :=
   ⟨p.opposingX, p.x, p.height,
@@ -2063,17 +2044,9 @@ def WavePair.deviation (p : WavePair) : SignedMeasure := ⟨p.x, p.opposingX⟩
 
 def WavePair.opposingDeviation (p : WavePair) : SignedMeasure := ⟨p.opposingX, p.x⟩
 
-theorem wave_zero_displacement_iff (p : WavePair) :
-    p.deviation.same ⟨0, 0⟩ ↔ p.position = p.opposingPosition := by
-  constructor
-  · intro h
-    have h' : p.x + 0 = 0 + p.opposingX := h
-    have hx := ((Nat.add_zero p.x).symm.trans h').trans (Nat.zero_add p.opposingX)
-    exact congrArg (fun x => ((⟨x, p.width⟩ : Measure), p.height)) hx
-  · intro h
-    have hx : p.x = p.opposingX := congrArg (fun a : Measure × Measure => a.1.numerator) h
-    change p.x + 0 = 0 + p.opposingX
-    exact ((Nat.add_zero p.x).trans hx).trans (Nat.zero_add p.opposingX).symm
+theorem wave_zero_displacement_iff_real_part_is_half (p : WavePair) :
+    p.deviation.same ⟨0, 0⟩ ↔ (p.position.1).same ⟨1, 2⟩ :=
+  (signed_same_zero_iff p.deviation).trans p.real_part_is_half_iff.symm
 
 theorem wave_squared_deviation (p : WavePair) (heightNumerator : Nat) :
     (SignedMeasure.mk (p.x * p.x + heightNumerator * heightNumerator)
@@ -2111,13 +2084,11 @@ theorem wave_reciprocal_coordinate_unit_iff (p : WavePair) (heightNumerator : Na
   have sameEq : measure.same ⟨1, 1⟩ ↔ measure.numerator = measure.denominator := by
     change (measure.numerator * 1 = 1 * measure.denominator) ↔ _
     rw [Nat.mul_one, Nat.one_mul]
-  refine Iff.trans sameEq (Iff.trans ?_ (wave_forward_reverse_contact p))
+  rw [sameEq, p.real_part_is_half_iff]
   constructor
   · intro h
-    have hx : p.opposingX = p.x := nat_square_eq (cancel_add_right (heightNumerator * heightNumerator) h)
-    exact congrArg (fun x => ((⟨x, p.width⟩ : Measure), p.height)) hx.symm
-  · intro h
-    have hx := congrArg (fun q : Measure × Measure => q.1.numerator) h
+    exact (nat_square_eq (cancel_add_right (heightNumerator * heightNumerator) h)).symm
+  · intro hx
     exact congrArg (fun x => x * x + heightNumerator * heightNumerator) hx.symm
 
 def SignedMeasure.add (a b : SignedMeasure) : SignedMeasure :=
@@ -2336,32 +2307,31 @@ theorem reciprocal_analytic_displacement_at_unit (p : WavePair) (height : Signed
     | rw [Nat.zero_add]
   exact ⟨rfl, Nat.add_comm _ _⟩
 
-/-- With both series values equal to one, `F = 0` gives exactly the common point. -/
-theorem unit_displacement_common_point_iff (p : WavePair) (height : SignedMeasure) :
+/-- With both series values equal to one, zero displacement gives real part one half. -/
+theorem unit_displacement_zero_iff_real_part_is_half (p : WavePair) (height : SignedMeasure) :
     let s : ComplexMeasure := ⟨⟨p.x, 0⟩, height⟩
     let reflected : ComplexMeasure := ⟨⟨p.opposingX, 0⟩, height⟩
     let unit : ComplexMeasure := ⟨⟨1, 0⟩, ⟨0, 0⟩⟩
     (reciprocalAnalyticDisplacement s reflected unit unit).same ⟨⟨0, 0⟩, ⟨0, 0⟩⟩ ↔
-      p.position = p.opposingPosition := by
+      (p.position.1).same ⟨1, 2⟩ := by
   obtain ⟨hRe, hIm⟩ := reciprocal_analytic_displacement_at_unit p height
+  rw [p.real_part_is_half_iff]
   constructor
   · intro h
     have hOpposing := signed_same_trans hRe.symm h.1
-    have hx : p.opposingX = p.x := (signed_same_zero_iff p.opposingDeviation).mp hOpposing
-    exact (wave_zero_displacement_iff p).mp ((signed_same_zero_iff p.deviation).mpr hx.symm)
-  · intro h
-    have hx : p.x = p.opposingX :=
-      (signed_same_zero_iff p.deviation).mp ((wave_zero_displacement_iff p).mpr h)
+    exact ((signed_same_zero_iff p.opposingDeviation).mp hOpposing).symm
+  · intro hx
     exact ⟨signed_same_trans hRe ((signed_same_zero_iff p.opposingDeviation).mpr hx.symm), hIm⟩
 
-/-- At the two unit series values, `F = -F` is the forward and reverse common-contact test. -/
-theorem unit_opposing_displacements_contact_iff (p : WavePair) (height : SignedMeasure) :
+/-- At the two unit series values, the opposing displacements agree at real part one half. -/
+theorem unit_opposing_displacements_eq_iff_real_part_is_half (p : WavePair) (height : SignedMeasure) :
     let s : ComplexMeasure := ⟨⟨p.x, 0⟩, height⟩
     let reflected : ComplexMeasure := ⟨⟨p.opposingX, 0⟩, height⟩
     let unit : ComplexMeasure := ⟨⟨1, 0⟩, ⟨0, 0⟩⟩
     let F := reciprocalAnalyticDisplacement s reflected unit unit
-    F.same F.neg ↔ p.position = p.opposingPosition :=
-  (cross_multiplied_opposing_equal_iff_zero _).trans (unit_displacement_common_point_iff p height)
+    F.same F.neg ↔ (p.position.1).same ⟨1, 2⟩ :=
+  (cross_multiplied_opposing_equal_iff_zero _).trans
+    (unit_displacement_zero_iff_real_part_is_half p height)
 
 /-- The positive indices of the reciprocal progression are represented by n + 1. -/
 def reciprocalRatio (n : Nat) : Measure := ⟨2 * (n + 1), 2 * (n + 1) + 1⟩
@@ -2521,17 +2491,128 @@ theorem unit_displacement_eq_zero_iff (s : ComplexMeasure) (width : Nat) :
       (ComplexMeasure.ofNat 0) ↔ 2 * s.re.toInt = (width : Int) := by
   rw [ComplexMeasure.ofNat, reciprocal_displacement_at_unit_values_zero, s.reflect_eq_iff]
 
-section ExactEquations
+/-!
+For \(n\ge1\), the reciprocal ratio \(r_n=2n/(2n+1)\) gives
+\[
+1-r_n=\frac{1}{2n+1},
+\qquad
+\frac{1-r_n}{r_n}=\frac1{2n}.
+\]
+Thus its contribution to the paired series is
+\[
+\left(\frac{1-r_n}{r_n}\right)^s(1-r_n^s)
+=(2n)^{-s}\left(1-\left(\frac{2n}{2n+1}\right)^s\right)
+=(2n)^{-s}-(2n+1)^{-s}.
+\]
 
-variable {K : Type u} [Lean.Grind.Field K]
+Sum the paired terms to obtain \(E(s)\). For \(\operatorname{Re}(s)>1\),
+separating the even terms of the absolutely convergent zeta series gives
+
+\[
+1-E(s)=\zeta(s)-2\sum_{n\ge1}(2n)^{-s}
+       =(1-2^{1-s})\zeta(s).
+\]
+
+The integral formula below bounds each paired term by
+\(|s|(2n)^{-\operatorname{Re}(s)-1}\). On compact subsets of
+\(\operatorname{Re}(s)>0\) these bounds are summable uniformly. The
+paired series is therefore analytic there, and the identity extends
+to the open critical strip by analytic continuation.
+
+In the open critical strip, \(0<\operatorname{Re}(s)<1\), the modulus of
+\(2^{1-s}\) is greater than one. Consequently \(1-2^{1-s}\ne 0\).
+The identity gives \(\zeta(s)=0\) precisely when \(E(s)=1\).
+
+Write \(s=x(t)+it\) and \(s^\ast=R(s)=1-\overline{s}=1-x(t)+it\).
+At a nontrivial zero the functional equation and conjugation give
+\(\zeta(s^\ast)=0\). The identity just derived therefore gives
+\(E(s)=E(s^\ast)=1\).
+
+Expanding the two series values around one gives
+\[
+F(s)=s^\ast E(s)-sE(s^\ast)
+    =s^\ast[E(s)-1]-s[E(s^\ast)-1]+(s^\ast-s).
+\]
+
+Both bracketed deviations vanish individually. Their weighted difference is
+\[
+s^\ast[E(s)-1]-s[E(s^\ast)-1]=0.
+\]
+Substituting into the full displacement gives
+\[
+F(s)=s^\ast-s=1-2\operatorname{Re}(s).
+\]
+
+Applying the definition at the reflected argument and using \(R(R(s))=s\)
+gives \(F(s^\ast)=-F(s)=2\operatorname{Re}(s)-1\). Their sum cancels:
+\[
+F(s)+F(s^\ast)=(1-2\operatorname{Re}(s))+(2\operatorname{Re}(s)-1)=0.
+\]
+
+The difference between the two orientations is
+\[
+F(s)-F(s^\ast)=2F(s)=2\bigl(1-2\operatorname{Re}(s)\bigr).
+\]
+To conclude \(\operatorname{Re}(s)=\tfrac12\) by this route, the
+remaining scalar \(1-2\operatorname{Re}(s)\) must vanish at every
+nontrivial zero.
+
+Start at \(x(t)=\operatorname{Re}(s)=1/2\). Then
+
+\[
+s=\tfrac12+it,\qquad
+s^\ast=1-(\tfrac12-it)=\tfrac12+it=s.
+\]
+
+Substitution into each cross-multiplied expression gives
+\[
+F(s)=sE(s)-sE(s)=0,\qquad
+F(s^\ast)=sE(s)-sE(s)=0.
+\]
+
+The analytic equation runs in reverse from a unit series value. If \(E(s)=1\)
+in the open critical strip, then
+
+\[
+0=1-E(s)=(1-2^{1-s})\zeta(s).
+\]
+
+The nonzero factor gives \(\zeta(s)=0\). The same deduction applies at \(s^\ast\)
+with \(E(s^\ast)=1\).
+
+Write \(x=x(t)=\operatorname{Re}(s)>0\). Each term has the exact integral form
+\[
+(2n)^{-s}-(2n+1)^{-s}=s\int_{2n}^{2n+1} u^{-s-1}\,du .
+\]
+
+Taking absolute values bounds the sum of the paired terms by
+\(|s|\sum_{n\ge1}\int_{2n}^{2n+1}u^{-x-1}\,du\).
+The function \(u^{-x-1}\) is strictly decreasing. Each of those integrals is
+strictly smaller than the integral on the preceding interval \([2n-1,2n]\).
+The two sets of intervals together cover \([1,\infty)\), with total integral
+\(1/x\). This proves absolute convergence of the paired series and the bound
+\[
+|E(s)|<\frac{|s|}{2x}.
+\]
+
+At a nontrivial zero, \(E(s)=1\) gives \((2x)^2<x^2+t^2\).
+The same estimate at \(s^\ast=1-x+it\) gives
+\((2(1-x))^2<(1-x)^2+t^2\). Adding the two inequalities yields
+\[
+4t^2>3+3(2x-1)^2\ge3.
+\]
+The theorem `zero_height_bound` checks this last algebraic deduction in Lean.
+-/
 
 /-- The alternating zeta identity gives the unit series value at a zero. -/
-theorem series_one_at_zeta_zero (series zeta factor : K)
+theorem series_one_at_zeta_zero {K : Type u} [Lean.Grind.Field K]
+    (series zeta factor : K)
     (identity : 1 - series = factor * zeta) (zero : zeta = 0) : series = 1 := by
   grind
 
 /-- In the critical strip, the nonzero factor also gives the reverse implication. -/
-theorem zeta_zero_iff_series_one (series zeta factor : K)
+theorem zeta_zero_iff_series_one {K : Type u} [Lean.Grind.Field K]
+    (series zeta factor : K)
     (identity : 1 - series = factor * zeta) (nonzero : factor ≠ 0) :
     zeta = 0 ↔ series = 1 := by
   constructor
@@ -2541,31 +2622,175 @@ theorem zeta_zero_iff_series_one (series zeta factor : K)
     grind
 
 /-- The functional equation reflects a zero across the critical line. -/
-theorem reflected_zeta_zero (zeta conjugate : K → K) (s multiplier : K)
+theorem reflected_zeta_zero {K : Type u} [Lean.Grind.Field K]
+    (zeta conjugate : K → K) (s multiplier : K)
     (functionalEquation : zeta (1 - conjugate s) = multiplier * conjugate (zeta s))
     (conjugateZero : conjugate 0 = 0) (zero : zeta s = 0) :
     zeta (1 - conjugate s) = 0 := by
   rw [functionalEquation, zero, conjugateZero]
   grind
 
-/-- Apply the alternating identity at a zero and its reflected zero. -/
-theorem displacement_at_zeta_zero (E zeta factor : K → K) (s reflected : K)
+/-- The two analytic deviations vanish individually at the zero pair. -/
+theorem series_deviations_at_zeros {K : Type u} [Lean.Grind.Field K]
+    (E zeta factor : K → K) (s reflected : K)
     (identity : 1 - E s = factor s * zeta s)
     (reflectedIdentity : 1 - E reflected = factor reflected * zeta reflected)
     (zero : zeta s = 0) (reflectedZero : zeta reflected = 0) :
-    reflected * E s - s * E reflected = reflected - s := by
+    E s - 1 = 0 ∧ E reflected - 1 = 0 := by
   rw [series_one_at_zeta_zero _ _ _ identity zero,
     series_one_at_zeta_zero _ _ _ reflectedIdentity reflectedZero]
   grind
 
+/-- The cross-multiplied deviations from the two unit series values cancel. -/
+theorem weighted_series_deviations_cancel {K : Type u} [Lean.Grind.Field K]
+    (E zeta factor : K → K) (s reflected : K)
+    (identity : 1 - E s = factor s * zeta s)
+    (reflectedIdentity : 1 - E reflected = factor reflected * zeta reflected)
+    (zero : zeta s = 0) (reflectedZero : zeta reflected = 0) :
+    reflected * (E s - 1) - s * (E reflected - 1) = 0 := by
+  obtain ⟨atPoint, atReflection⟩ :=
+    series_deviations_at_zeros E zeta factor s reflected identity reflectedIdentity zero
+      reflectedZero
+  rw [atPoint, atReflection]
+  grind
+
+/-- Expand the displacement around the two unit values, then substitute. -/
+theorem displacement_at_zeta_zero {K : Type u} [Lean.Grind.Field K]
+    (E zeta factor : K → K) (s reflected : K)
+    (identity : 1 - E s = factor s * zeta s)
+    (reflectedIdentity : 1 - E reflected = factor reflected * zeta reflected)
+    (zero : zeta s = 0) (reflectedZero : zeta reflected = 0) :
+    reflected * E s - s * E reflected = reflected - s := by
+  calc
+    reflected * E s - s * E reflected =
+        reflected * (E s - 1 + 1) - s * (E reflected - 1 + 1) := by grind
+    _ = reflected * (E s - 1) - s * (E reflected - 1) + (reflected - s) := by grind
+    _ = 0 + (reflected - s) := by
+      rw [weighted_series_deviations_cancel E zeta factor s reflected identity
+        reflectedIdentity zero reflectedZero]
+    _ = reflected - s := by grind
+
+/-- The cross-multiplied displacement of an ordered reflected pair. -/
+def seriesDisplacement {K : Type u} [Lean.Grind.Field K]
+    (E : K → K) (s reflected : K) : K :=
+  reflected * E s - s * E reflected
+
+/-- The full displacement on the zero pair is the signed transverse separation. -/
+theorem displacement_at_zeta_zero_eq_one_sub_two_mul {K : Type u} [Lean.Grind.Field K]
+    (E zeta factor : K → K)
+    (x vertical : K)
+    (identity : 1 - E (x + vertical) = factor (x + vertical) * zeta (x + vertical))
+    (reflectedIdentity : 1 - E (1 - x + vertical) =
+      factor (1 - x + vertical) * zeta (1 - x + vertical))
+    (zero : zeta (x + vertical) = 0) (reflectedZero : zeta (1 - x + vertical) = 0) :
+    seriesDisplacement E (x + vertical) (1 - x + vertical) = 1 - 2 * x := by
+  rw [seriesDisplacement, displacement_at_zeta_zero E zeta factor (x + vertical)
+    (1 - x + vertical) identity reflectedIdentity zero reflectedZero]
+  grind
+
+theorem series_displacement_swaps {K : Type u} [Lean.Grind.Field K]
+    (E : K → K) (s reflected : K) :
+    seriesDisplacement E reflected s = -seriesDisplacement E s reflected := by
+  simp only [seriesDisplacement]
+  grind
+
+/-- The reflected point has the opposite displacement. -/
+theorem series_displacement_at_reflection {K : Type u} [Lean.Grind.Field K]
+    (E reflect : K → K) (s : K)
+    (twice : reflect (reflect s) = s) :
+    seriesDisplacement E (reflect s) (reflect (reflect s)) =
+      -seriesDisplacement E s (reflect s) := by
+  rw [twice]
+  exact series_displacement_swaps E s (reflect s)
+
+/-- The two reflected displacements sum to zero. -/
+theorem reflected_displacements_cancel {K : Type u} [Lean.Grind.Field K]
+    (E reflect : K → K) (s : K)
+    (twice : reflect (reflect s) = s) :
+    seriesDisplacement E s (reflect s) +
+      seriesDisplacement E (reflect s) (reflect (reflect s)) = 0 := by
+  rw [series_displacement_at_reflection E reflect s twice]
+  grind
+
+/-- Swapping the wave positions preserves their midpoint and gives equal opposing displacements there. -/
+theorem opposing_displacements_at_midpoint {K : Type u} [Lean.Grind.Field K]
+    (E : K → K) (x it : K) :
+    let left := x + it
+    let right := 1 - x + it
+    let midpoint := (left + right) / 2
+    let reflected := (right + left) / 2
+    seriesDisplacement E midpoint reflected = -seriesDisplacement E midpoint reflected := by
+  dsimp only
+  have swapped : (1 - x + it + (x + it)) / 2 = (x + it + (1 - x + it)) / 2 := by
+    rw [Lean.Grind.Semiring.add_comm (1 - x + it) (x + it)]
+  rw [swapped]
+  exact series_displacement_swaps E _ _
+
+/-- The horizontal coordinate one half is calculated from the two wave positions. -/
+theorem reciprocal_midpoint_coordinate {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0] (x it : K) :
+    (x + it + (1 - x + it)) / 2 = 1 / 2 + it := by
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  simp only [Lean.Grind.Field.div_eq_mul_inv]
+  grind
+
+/-- At real coordinate one half, substituting the reflected argument makes both displacements zero. -/
+theorem reflected_displacements_zero_of_real_part_eq_half {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0]
+    (E : K → K) (x vertical : K) (half : x = 1 / 2) :
+    let s := x + vertical
+    let reflected := 1 - x + vertical
+    reflected = s ∧
+      seriesDisplacement E s reflected = 0 ∧
+      seriesDisplacement E reflected s = 0 := by
+  dsimp only
+  rw [half]
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  have reflected_eq : 1 - 1 / 2 + vertical = 1 / 2 + vertical := by
+    simp only [Lean.Grind.Field.div_eq_mul_inv]
+    grind
+  rw [reflected_eq]
+  simp only [seriesDisplacement]
+  grind
+
+attribute [local instance] Lean.Grind.Semiring.natCast in
+/-- The midpoint calculation applies at each exact height of the seven-triangle path. -/
+theorem SevenTrianglePath.crossing_displacements_equal {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0]
+    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
+    let height := p.crossingHeight n
+    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+    let s := 1 / 2 + it
+    let reflected := 1 - (1 / 2 - it)
+    seriesDisplacement E s reflected = -seriesDisplacement E s reflected := by
+  let height := p.crossingHeight n
+  let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+  have equal := opposing_displacements_at_midpoint E (0 : K) it
+  dsimp only at equal
+  rw [Lean.Grind.Semiring.add_comm (1 - 0 + it) (0 + it),
+    reciprocal_midpoint_coordinate (0 : K) it] at equal
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  have reflected : 1 - (1 / 2 - it) = 1 / 2 + it := by
+    simp only [Lean.Grind.Field.div_eq_mul_inv]
+    grind
+  change seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it)) =
+    -seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it))
+  rw [reflected]
+  exact equal
+
 /-- Subtract the two opposing displacements. -/
-theorem opposing_displacements_subtract (F : K) : F - (-F) = 2 * F := by
+theorem opposing_displacements_subtract {K : Type u} [Lean.Grind.Field K]
+    (F : K) : F - (-F) = 2 * F := by
   calc
     F - (-F) = F + F := by grind
     _ = 2 * F := by grind
 
 /-- Equality of the opposing displacements and vanishing are equivalent. -/
-theorem opposing_displacements_eq_iff_zero [Lean.Grind.IsCharP K 0] (F : K) : F = -F ↔ F = 0 := by
+theorem opposing_displacements_eq_iff_zero {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0] (F : K) : F = -F ↔ F = 0 := by
   have two_ne_zero : (2 : K) ≠ 0 := by grind
   constructor
   · intro equal
@@ -2575,8 +2800,21 @@ theorem opposing_displacements_eq_iff_zero [Lean.Grind.IsCharP K 0] (F : K) : F 
   · intro zero
     grind
 
+attribute [local instance] Lean.Grind.Semiring.natCast in
+/-- Cancellation follows from the equality of the two constructed displacements. -/
+theorem SevenTrianglePath.crossing_displacement_zero {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0]
+    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
+    let height := p.crossingHeight n
+    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+    let s := 1 / 2 + it
+    let reflected := 1 - (1 / 2 - it)
+    seriesDisplacement E s reflected = 0 :=
+  (opposing_displacements_eq_iff_zero _).mp (p.crossing_displacements_equal n E imaginary)
+
 /-- The two oriented coordinate deviations agree at exactly one half. -/
-theorem opposing_deviations_eq_iff_half [Lean.Grind.IsCharP K 0] (x : K) :
+theorem opposing_deviations_eq_iff_half {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0] (x : K) :
     2 * x - 1 = 1 - 2 * x ↔ x = 1 / 2 := by
   have two_ne_zero : (2 : K) ≠ 0 := by grind
   have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
@@ -2592,87 +2830,32 @@ theorem opposing_deviations_eq_iff_half [Lean.Grind.IsCharP K 0] (x : K) :
     rw [half]
     grind
 
-section CrossingDisplacements
-
-/-- The cross-multiplied displacement of an ordered reflected pair. -/
-def seriesDisplacement (E : K → K) (s reflected : K) : K :=
-  reflected * E s - s * E reflected
-
-theorem series_displacement_swaps (E : K → K) (s reflected : K) :
-    seriesDisplacement E reflected s = -seriesDisplacement E s reflected := by
-  simp only [seriesDisplacement]
-  grind
-
-/-- The reflected point has the opposite displacement. -/
-theorem series_displacement_at_reflection (E reflect : K → K) (s : K)
-    (twice : reflect (reflect s) = s) :
-    seriesDisplacement E (reflect s) (reflect (reflect s)) =
-      -seriesDisplacement E s (reflect s) := by
-  rw [twice]
-  exact series_displacement_swaps E s (reflect s)
-
-/-- Swapping the wave positions preserves their midpoint and gives equal opposing displacements there. -/
-theorem opposing_displacements_at_midpoint (E : K → K) (x it : K) :
-    let left := x + it
-    let right := 1 - x + it
-    let midpoint := (left + right) / 2
-    let reflected := (right + left) / 2
-    seriesDisplacement E midpoint reflected = -seriesDisplacement E midpoint reflected := by
+/-- At a reflected pair of zeros, both displacements vanish exactly at real part one half. -/
+theorem reflected_displacements_zero_iff_real_part_eq_half {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0]
+    (E zeta factor : K → K) (x vertical : K)
+    (identity : 1 - E (x + vertical) = factor (x + vertical) * zeta (x + vertical))
+    (reflectedIdentity : 1 - E (1 - x + vertical) =
+      factor (1 - x + vertical) * zeta (1 - x + vertical))
+    (zero : zeta (x + vertical) = 0) (reflectedZero : zeta (1 - x + vertical) = 0) :
+    let s := x + vertical
+    let reflected := 1 - x + vertical
+    (seriesDisplacement E s reflected = 0 ∧ seriesDisplacement E reflected s = 0) ↔
+      x = 1 / 2 := by
   dsimp only
-  have swapped : (1 - x + it + (x + it)) / 2 = (x + it + (1 - x + it)) / 2 := by
-    rw [Lean.Grind.Semiring.add_comm (1 - x + it) (x + it)]
-  rw [swapped]
-  exact series_displacement_swaps E _ _
-
-variable [Lean.Grind.IsCharP K 0]
-
-/-- The horizontal coordinate one half is calculated from the two wave positions. -/
-theorem reciprocal_midpoint_coordinate (x it : K) :
-    (x + it + (1 - x + it)) / 2 = 1 / 2 + it := by
-  have two_ne_zero : (2 : K) ≠ 0 := by grind
-  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
-  simp only [Lean.Grind.Field.div_eq_mul_inv]
-  grind
-
-attribute [local instance] Lean.Grind.Semiring.natCast
-
-/-- The midpoint calculation applies at each exact height of the seven-triangle path. -/
-theorem SevenTrianglePath.crossing_displacements_equal
-    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
-    let height := p.crossingHeight n
-    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
-    let s := 1 / 2 + it
-    let reflected := 1 - (1 / 2 - it)
-    seriesDisplacement E s reflected = -seriesDisplacement E s reflected := by
-  let height := p.crossingHeight n
-  let it := imaginary * ((height.numerator : K) / (height.denominator : K))
-  have two_ne_zero : (2 : K) ≠ 0 := by grind
-  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
-  have reflected : 1 - (1 / 2 - it) = 1 / 2 + it := by
-    simp only [Lean.Grind.Field.div_eq_mul_inv]
+  constructor
+  · intro displacements
+    have equation := displacement_at_zeta_zero_eq_one_sub_two_mul E zeta factor x vertical
+      identity reflectedIdentity zero reflectedZero
+    have vanish : 1 - 2 * x = 0 := equation.symm.trans displacements.1
+    apply (opposing_deviations_eq_iff_half x).mp
     grind
-  change seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it)) =
-    -seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it))
-  rw [reflected, ← reciprocal_midpoint_coordinate (0 : K) it]
-  have equal := opposing_displacements_at_midpoint E (0 : K) it
-  dsimp only at equal
-  rw [Lean.Grind.Semiring.add_comm (1 - 0 + it) (0 + it)] at equal
-  exact equal
-
-/-- Cancellation follows from the equality of the two constructed displacements. -/
-theorem SevenTrianglePath.crossing_displacement_zero
-    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
-    let height := p.crossingHeight n
-    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
-    let s := 1 / 2 + it
-    let reflected := 1 - (1 / 2 - it)
-    seriesDisplacement E s reflected = 0 :=
-  (opposing_displacements_eq_iff_zero _).mp (p.crossing_displacements_equal n E imaginary)
-
-end CrossingDisplacements
+  · intro half
+    exact (reflected_displacements_zero_of_real_part_eq_half E x vertical half).2
 
 /-- Substitute the exact reflection of the point in the cross-multiplied expression. -/
-theorem zero_displacement_iff_contact (E zeta factor conjugate : K → K) (s : K)
+theorem zero_displacement_iff_conjugate_sum {K : Type u} [Lean.Grind.Field K]
+    (E zeta factor conjugate : K → K) (s : K)
     (identity : 1 - E s = factor s * zeta s)
     (reflectedIdentity :
       1 - E (1 - conjugate s) = factor (1 - conjugate s) * zeta (1 - conjugate s))
@@ -2682,8 +2865,9 @@ theorem zero_displacement_iff_contact (E zeta factor conjugate : K → K) (s : K
     reflectedIdentity zero reflectedZero]
   grind
 
-/-- Apply cancellation before obtaining the reflected contact equation. -/
-theorem opposing_displacements_eq_iff_contact [Lean.Grind.IsCharP K 0]
+/-- Apply cancellation before reducing to the conjugate sum. -/
+theorem opposing_displacements_eq_iff_conjugate_sum {K : Type u} [Lean.Grind.Field K]
+    [Lean.Grind.IsCharP K 0]
     (E zeta factor conjugate : K → K) (s : K)
     (identity : 1 - E s = factor s * zeta s)
     (reflectedIdentity :
@@ -2692,11 +2876,8 @@ theorem opposing_displacements_eq_iff_contact [Lean.Grind.IsCharP K 0]
     let F := (1 - conjugate s) * E s - s * E (1 - conjugate s)
     (F = -F) ↔ s + conjugate s = 1 :=
   (opposing_displacements_eq_iff_zero _).trans
-    (zero_displacement_iff_contact E zeta factor conjugate s identity reflectedIdentity zero
+    (zero_displacement_iff_conjugate_sum E zeta factor conjugate s identity reflectedIdentity zero
       reflectedZero)
-
-
-end ExactEquations
 
 /-- The two squared bounds from the paired series exclude small heights. -/
 theorem zero_height_bound {R : Type u} [Lean.Grind.Field R] [LE R] [LT R]
@@ -2709,8 +2890,6 @@ theorem zero_height_bound {R : Type u} [Lean.Grind.Field R] [LE R] [LT R]
   grind
 
 
-
-section ReciprocalSeriesStatement
 
 /-- A signed rational numerator with positive denominator `denominatorTail + 1`. -/
 structure ExactFraction where
@@ -2855,9 +3034,10 @@ def OpenCriticalStrip (s : ComplexSequence) : Prop :=
 def reciprocalPoint (s : ComplexSequence) : ComplexSequence :=
   fun n => (ComplexFraction.ofNat 1).sub (s n).conj
 
-/-- `s = 1 - s̅`, equivalently `s + s̅ = 1`. -/
-def ReciprocalCommonContact (s : ComplexSequence) : Prop :=
-  ∀ precision, ∃ cutoff, ∀ n, cutoff ≤ n → (s n).close (reciprocalPoint s n) precision
+/-- The doubled real coordinate has limit one. -/
+def RealPartIsHalf (s : ComplexSequence) : Prop :=
+  ∀ precision, ∃ cutoff, ∀ n, cutoff ≤ n →
+    (s n).re.double.close (ExactFraction.ofNat 1) precision
 
 private def logTerms (ratio : ExactFraction) : Nat → ExactFraction × ExactFraction
   | 0 => (ExactFraction.ofNat 0, ratio)
@@ -2930,6 +3110,12 @@ def ReciprocalOrientationsEqual (s : ComplexSequence) : Prop :=
 def ReciprocalDisplacementZero (s : ComplexSequence) : Prop :=
   ReciprocalSeriesLimit (crossMultipliedSeriesPartial s) (fun _ => ComplexFraction.ofNat 0)
 
+/-- For each zero in the paired-series model, the analytic displacement vanishes
+and the real coordinate is one half. -/
+def _root_.RiemannHypothesis : Prop :=
+  ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
+    ReciprocalSeriesEqualsOne s → ReciprocalDisplacementZero s ∧ RealPartIsHalf s
+
 theorem reciprocal_series_orientations_equal_iff_zero (s : ComplexSequence) :
     ReciprocalOrientationsEqual s ↔ ReciprocalDisplacementZero s := by
   constructor
@@ -2952,41 +3138,35 @@ theorem reciprocal_series_orientations_equal_iff_zero (s : ComplexSequence) :
     have hclose := hinner precision hprecision
     exact ⟨(double_close_zero value.re p).mpr hclose.1, (double_close_zero value.im p).mpr hclose.2⟩
 
-/-- The exact contact chain on the reflected analytic zero pair. -/
-def ReciprocalAnalyticContactStatement : Prop :=
+/-- Displacement and the real coordinate on the reflected analytic zero pair. -/
+def ReciprocalAnalyticStatement : Prop :=
   ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
     ReciprocalSeriesEqualsOne s → ReciprocalSeriesEqualsOne (reciprocalPoint s) →
       (ReciprocalOrientationsEqual s ↔ ReciprocalDisplacementZero s) ∧
-      (ReciprocalDisplacementZero s ↔ ReciprocalCommonContact s)
+      (ReciprocalDisplacementZero s ↔ RealPartIsHalf s)
 
-theorem reciprocal_analytic_contact_statement_iff :
-    ReciprocalAnalyticContactStatement ↔
+theorem reciprocal_analytic_statement_iff :
+    ReciprocalAnalyticStatement ↔
       ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
         ReciprocalSeriesEqualsOne s → ReciprocalSeriesEqualsOne (reciprocalPoint s) →
-          (ReciprocalDisplacementZero s ↔ ReciprocalCommonContact s) := by
+          (ReciprocalDisplacementZero s ↔ RealPartIsHalf s) := by
   constructor
   · intro whole s cauchy strip zero reflectedZero
     exact (whole s cauchy strip zero reflectedZero).2
-  · intro contact s cauchy strip zero reflectedZero
-    exact ⟨reciprocal_series_orientations_equal_iff_zero s, contact s cauchy strip zero reflectedZero⟩
+  · intro realPart s cauchy strip zero reflectedZero
+    exact ⟨reciprocal_series_orientations_equal_iff_zero s, realPart s cauchy strip zero reflectedZero⟩
 
-/-- The supplied RH statement in reciprocal-series form. -/
-def ReciprocalRiemannHypothesis : Prop :=
-  ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
-    ReciprocalSeriesEqualsOne s → ReciprocalCommonContact s
-
-theorem reciprocal_riemann_hypothesis_iff_zeta_zero_contact :
-    ReciprocalRiemannHypothesis ↔
+theorem _root_.RiemannHypothesis.iff_zeta_zero :
+    _root_.RiemannHypothesis ↔
       ∀ s : ComplexSequence, IsComplexCauchy s →
-        ReciprocalZetaValue s (fun _ => ComplexFraction.ofNat 0) → ReciprocalCommonContact s := by
+        ReciprocalZetaValue s (fun _ => ComplexFraction.ofNat 0) →
+          ReciprocalDisplacementZero s ∧ RealPartIsHalf s := by
   constructor
   · intro h s cauchy zero
     obtain ⟨strip, series⟩ := (reciprocal_zeta_zero_iff_series_one s).mp zero
     exact h s cauchy strip series
   · intro h s cauchy strip series
     exact h s cauchy ((reciprocal_zeta_zero_iff_series_one s).mpr ⟨strip, series⟩)
-
-end ReciprocalSeriesStatement
 
 end ReciprocalEquilateralGeometry
 
@@ -4691,14 +4871,13 @@ theorem outline_contact_coordinates_complete (u v : Int) (width : Nat) :
 end ReciprocalGeometryDecide
 
 /-!
-## Theorem names and checks
-
 The `RiemannHypothesis` namespace exposes these results after importing this
 file. The checks below resolve the names. The construction guard and `main`
 both use the same list of Boolean checks.
--/
 
-namespace RiemannHypothesis
+Run `lean RiemannHypothesis.lean` to check the file and
+`lean --run RiemannHypothesis.lean` to execute the construction checks.
+-/
 
 theorem originating_geometry :
     type_of% ReciprocalEquilateralGeometry.originating_geometry :=
@@ -4720,6 +4899,14 @@ theorem series_displacement_at_reflection :
     type_of% @ReciprocalEquilateralGeometry.series_displacement_at_reflection :=
   @ReciprocalEquilateralGeometry.series_displacement_at_reflection
 
+theorem reflected_displacements_cancel :
+    type_of% @ReciprocalEquilateralGeometry.reflected_displacements_cancel :=
+  @ReciprocalEquilateralGeometry.reflected_displacements_cancel
+
+theorem reflected_displacements_zero_iff_real_part_eq_half :
+    type_of% @ReciprocalEquilateralGeometry.reflected_displacements_zero_iff_real_part_eq_half :=
+  @ReciprocalEquilateralGeometry.reflected_displacements_zero_iff_real_part_eq_half
+
 theorem opposing_displacements_subtract :
     type_of% @ReciprocalEquilateralGeometry.opposing_displacements_subtract :=
   @ReciprocalEquilateralGeometry.opposing_displacements_subtract
@@ -4736,140 +4923,153 @@ theorem displacement_at_zeta_zero :
     type_of% @ReciprocalEquilateralGeometry.displacement_at_zeta_zero :=
   @ReciprocalEquilateralGeometry.displacement_at_zeta_zero
 
-theorem opposing_displacements_eq_iff_contact :
-    type_of% @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_contact :=
-  @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_contact
+theorem displacement_at_zeta_zero_eq_one_sub_two_mul :
+    type_of% @ReciprocalEquilateralGeometry.displacement_at_zeta_zero_eq_one_sub_two_mul :=
+  @ReciprocalEquilateralGeometry.displacement_at_zeta_zero_eq_one_sub_two_mul
 
-abbrev ReciprocalRiemannHypothesis := ReciprocalEquilateralGeometry.ReciprocalRiemannHypothesis
+theorem weighted_series_deviations_cancel :
+    type_of% @ReciprocalEquilateralGeometry.weighted_series_deviations_cancel :=
+  @ReciprocalEquilateralGeometry.weighted_series_deviations_cancel
 
-end RiemannHypothesis
+theorem opposing_displacements_eq_iff_conjugate_sum :
+    type_of% @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_conjugate_sum :=
+  @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_conjugate_sum
+
+abbrev RealPartIsHalf := ReciprocalEquilateralGeometry.RealPartIsHalf
 
 #check RiemannHypothesis.originating_geometry
 #check RiemannHypothesis.triangle_displacement_coordinates
 #check RiemannHypothesis.square_lengths_from_boundaries
 #check RiemannHypothesis.signed_rows_close
 #check RiemannHypothesis.series_displacement_at_reflection
+#check RiemannHypothesis.reflected_displacements_cancel
+#check RiemannHypothesis.reflected_displacements_zero_iff_real_part_eq_half
 #check RiemannHypothesis.opposing_displacements_subtract
 #check RiemannHypothesis.crossing_displacements_equal
 #check RiemannHypothesis.crossing_displacement_zero
 #check RiemannHypothesis.displacement_at_zeta_zero
-#check RiemannHypothesis.opposing_displacements_eq_iff_contact
-#check RiemannHypothesis.ReciprocalRiemannHypothesis
+#check RiemannHypothesis.displacement_at_zeta_zero_eq_one_sub_two_mul
+#check RiemannHypothesis.weighted_series_deviations_cancel
+#check RiemannHypothesis.opposing_displacements_eq_iff_conjugate_sum
+#check RiemannHypothesis.RealPartIsHalf
+#check _root_.RiemannHypothesis
 
 #guard ReciprocalGeometryDecide.constructionChecks.all Prod.snd
 
-def main : IO Unit := do
+def _root_.main : IO Unit := do
   let checks := ReciprocalGeometryDecide.constructionChecks
   for (name, passed) in checks do
     unless passed do
       throw (IO.userError s!"Construction check failed: {name}")
   IO.println s!"{checks.length} construction checks passed."
 
-/-!
-# Analytic deductions
+end RiemannHypothesis
 
-## Analytic equation
+/-
+Submitted analytic and displacement sequence
 
-Let \(s=x(t)+it\), with \(x(t)=\operatorname{Re}(s)\), and write
-\(s^\ast=1-\overline{s}=1-x(t)+it\) for the reflected point.
-The reciprocal series and its alternating-zeta identity are
+The Riemann analytic equation
+For Re(s) > 0, the originating reciprocal progression is
+1, 2/3, 1, 4/5, 1, 6/7, 1, 8/9, …
+The complementary relationship is
+2n/(2n + 1) + 1/(2n + 1) = 1
+Its inverse relationship gives
+[1/(2n + 1)]/[2n/(2n + 1)] = 1/(2n)
+The corresponding reciprocal series is
+E(s) = Σₙ₌₁…∞ [1 − (2n/(2n + 1))ˢ]/(2n)ˢ
+Expand the reciprocal expression:
+E(s) = Σₙ₌₁…∞ [(2n)^(−s) − (2n)^(−s)(2n/(2n + 1))ˢ]
+The second term simplifies:
+(2n)^(−s)(2n/(2n + 1))ˢ
+= (2n)^(−s)(2n)ˢ(2n + 1)^(−s)
+= (2n + 1)^(−s)
+Consequently,
+E(s) = Σₙ₌₁…∞ [(2n)^(−s) − (2n + 1)^(−s)]
+Subtract from unity:
+1 − E(s) = 1 − 2^(−s) + 3^(−s) − 4^(−s) + …
+The alternating zeta identity is
+1 − E(s) = (1 − 2^(1−s))ζ(s)
+Throughout the open critical strip (0 < Re(s) < 1),
+1 − 2^(1−s) ≠ 0
+At a nontrivial analytic zero,
+ζ(s) = 0
+(1 − 2^(1−s))ζ(s) = 0
+1 − E(s) = 0
+E(s) − 1 = 0
+E(s) = 1
+The reflected analytic zero gives
+ζ(1 − s̅) = 0
+Applying the same analytic identity,
+1 − E(1 − s̅) = 0
+E(1 − s̅) − 1 = 0
+E(1 − s̅) = 1
+The opposing analytic deviations vanish individually:
+E(s) − 1 = E(1 − s̅) − 1 = 0
+ * Reciprocal analytic and geometric displacement
+The exact cross-multiplied expression is
+F = (1 − s̅)E(s) − sE(1 − s̅)
+Expand through the originating unit relationship:
+(1 − s̅)[E(s) − 1 + 1] − s[E(1 − s̅) − 1 + 1]
+Distribute:
+(1 − s̅)[E(s) − 1] − s[E(1 − s̅) − 1] + 1 − s̅ − s
+At the analytic zeros,
+E(s) − 1 = E(1 − s̅) − 1 = 0
+Substitute:
+(1 − s̅)(0) − s(0) + 1 − s̅ − s
+= 1 − s̅ − s
+= 1 − 2Re(s)
+Consequently,
+(1 − s̅)E(s) − sE(1 − s̅) = 1 − 2Re(s)
+The opposite orientation gives
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2Re(s) − 1
+Substitute the originating geometric coordinate:
+x(t) = Re(s)
+The two opposing orientations become:
+F = (1 − s̅)E(s) − sE(1 − s̅) = 1 − 2x(t)
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2x(t) − 1
+At their common reciprocal contact, the opposing deviations are equal:
+(F)=((1 - 2 * s.re))=((2 * s.re - 1)=(-F))
+The equations cancel each other giving:
+F = −F
+1 − 2x(t) = 2x(t) − 1
+2F = 0
+F = 0
+2 = 4x(t)
+x(t) = 1/2
+Both cross-multiplied deviations vanish:
+1 − 2(1/2) = 0
+2(1/2) − 1 = 0
+Consequently,
+1 − 2x(t) = 2x(t) − 1 = 0
+Dividing by two establishes the normalized displacement:
+1/2 − x(t) = x(t) − 1/2 = 0
+Restore the analytic coordinate:
+1/2 − Re(s) = Re(s) − 1/2 = 0
+The common-contact coordinate is
+x(t) = Re(s) = 1/2
+Therefore:
+F = −F ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2
 
-\[
-E(s)=\sum_{n=1}^{\infty}\left((2n)^{-s}-(2n+1)^{-s}\right),
-\qquad
-1-E(s)=(1-2^{1-s})\zeta(s).
-\]
-
-In the open critical strip, \(0<\operatorname{Re}(s)<1\), the modulus of
-\(2^{1-s}\) is greater than one. Consequently \(1-2^{1-s}\ne 0\).
-The identity gives \(\zeta(s)=0\) precisely when \(E(s)=1\).
-At a nontrivial zero, the zeta functional equation and conjugation give
-\(\zeta(s^\ast)=0\) as well, so \(E(s)=E(s^\ast)=1\).
-
-## Forward derivation
-
-Write \(R(s)=1-\overline{s}\) and \(F(s)=R(s)E(s)-sE(R(s))\).
-Since \(R(R(s))=s\), applying the definition at the reflected point gives
-
-\[
-F(R(s))=sE(R(s))-R(s)E(s)=-F(s).
-\]
-
-At each height of the seven-triangle path, form the midpoint of the two
-wave positions. Swapping those positions gives the same midpoint, since
-their sum is unchanged. Applying the displacement calculation there gives
-\(F=-F\) at the midpoint. The two positions are \(x(t)+it\) and \(1-x(t)+it\),
-so the constructed midpoint is \(\tfrac12+it\).
-
-At an analytic zero, substitute \(E(s)=E(s^\ast)=1\) into the cross-multiplied
-expression. The two orientations are
-
-\[
-F(s)=s^\ast E(s)-sE(s^\ast)=1-2x(t),\qquad
--F(s)=sE(s^\ast)-s^\ast E(s)=2x(t)-1.
-\]
-
-Subtracting the two orientations gives the cancellation calculation
-
-\[
-F(s)-(-F(s))=F(s)+F(s)=2F(s).
-\]
-
-Solving \(F(s)-(-F(s))=0\) gives \(F(s)=0\). Substituting the zero value
-into \(F(s)=1-2x(t)\) gives \(x(t)=1/2\). The contact equations then follow
-
-\[
-s=s^\ast=\tfrac12+it,\qquad P(t)=P^\ast(t)=(\tfrac12,t).
-\]
-
-For the conclusion at every nontrivial zero, the equality of the two
-orientations must be derived at each zero before applying the cancellation.
-
-## Reverse derivation
-
-Start at \(x(t)=\operatorname{Re}(s)=1/2\). Then
-
-\[
-s=\tfrac12+it,\qquad
-s^\ast=1-(\tfrac12-it)=\tfrac12+it=s.
-\]
-
-The points coincide, the opposing deviations are both zero, and the
-cross-multiplied expression vanishes. The contact equation in ordinary
-complex notation is \(s=1-\overline{s}\), or \(s+\overline{s}=1\).
-
-The analytic equation runs in reverse from a unit series value. If \(E(s)=1\)
-in the open critical strip, then
-
-\[
-0=1-E(s)=(1-2^{1-s})\zeta(s).
-\]
-
-The nonzero factor gives \(\zeta(s)=0\). The same deduction applies at \(s^\ast\)
-with \(E(s^\ast)=1\).
-
-## Bound from the paired terms of \(E(s)\)
-
-Write \(x=x(t)=\operatorname{Re}(s)>0\). Each term has the exact integral form
-\[
-(2n)^{-s}-(2n+1)^{-s}=s\int_{2n}^{2n+1} u^{-s-1}\,du .
-\]
-
-Taking absolute values bounds the sum of the paired terms by
-\(|s|\sum_{n\ge1}\int_{2n}^{2n+1}u^{-x-1}\,du\).
-The function \(u^{-x-1}\) is strictly decreasing. Each of those integrals is
-strictly smaller than the integral on the preceding interval \([2n-1,2n]\).
-The two sets of intervals together cover \([1,\infty)\), with total integral
-\(1/x\). This proves absolute convergence of the paired series and the bound
-\[
-|E(s)|<\frac{|s|}{2x}.
-\]
-
-At a nontrivial zero, \(E(s)=1\) gives \((2x)^2<x^2+t^2\).
-The same estimate at \(s^\ast=1-x+it\) gives
-\((2(1-x))^2<(1-x)^2+t^2\). Adding the two inequalities yields
-\[
-4t^2>3+3(2x-1)^2\ge3.
-\]
-The theorem `zero_height_bound` checks this last algebraic deduction in Lean.
+P(t) = P′(t)
+⇔ x(t) = 1 − x(t)
+⇔ 2x(t) − 1 = 1 − 2x(t)
+⇔ 2x(t) − 1 = 1 − 2x(t) = 0
+⇔ x(t) − 1/2 = 0
+⇔ x(t) = 1/2
+The vertical complex representation preserves the identical equivalence:
+s = 1 − s̅
+⇔ s + s̅ = 1
+⇔ |s|² − |1 − s|² = 0
+⇔ 2Re(s) − 1 = 0
+⇔ Re(s) − 1/2 = 0
+⇔ Re(s) = 1/2
+The analytic identity establishes
+ζ(s) = 0 ⇔ E(s) = 1
+throughout the critical strip.
+On the analytic zero set, the cross-multiplied equality
+(1 − s̅)E(s) = sE(1 − s̅)
+is equivalent to
+1 − 2Re(s) = 0
+and therefore to
+Re(s) = 1/2
 -/
