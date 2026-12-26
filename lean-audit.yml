@@ -1,0 +1,154 @@
+name: Lean theorem audit
+
+on:
+  push:
+    paths:
+      - RiemannHypothesis.lean
+      - .github/workflows/lean-audit.yml
+  pull_request:
+    paths:
+      - RiemannHypothesis.lean
+      - .github/workflows/lean-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Build Lean and report every theorem
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEAN_VERSION: '4.37.1'
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Install Lean
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/lean.tar.zst"
+          release="lean-$LEAN_VERSION-linux"
+          curl --fail --location --show-error --silent --retry 3 \
+            "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$release.tar.zst" \
+            --output "$archive"
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/$release/bin" >> "$GITHUB_PATH"
+
+      - name: Compile RiemannHypothesis.lean
+        shell: bash
+        run: |
+          lean --version
+          mkdir -p "$RUNNER_TEMP/lean-build"
+          lean -o "$RUNNER_TEMP/lean-build/RiemannHypothesis.olean" RiemannHypothesis.lean
+
+      - name: Audit theorems and axioms
+        shell: bash
+        run: |
+          export LEAN_PATH="$RUNNER_TEMP/lean-build"
+          export LEAN_AUDIT_REPORT="$RUNNER_TEMP/lean-audit.md"
+          cat > "$RUNNER_TEMP/LeanAudit.lean" <<'LEAN'
+          import RiemannHypothesis
+
+          open Lean Elab Command
+
+          set_option maxHeartbeats 2000000 in
+          run_cmd do
+            let env ← getEnv
+            let sourceModule := `RiemannHypothesis
+            let fromSource := fun name =>
+              match env.getModuleIdxFor? name with
+              | some idx => env.allImportedModuleNames[idx.toNat]? == some sourceModule
+              | none => false
+            let publicTarget := `RiemannHypothesis.ReciprocalRiemannHypothesis
+            let originalTarget := `ReciprocalEquilateralGeometry.ReciprocalRiemannHypothesis
+            let target ←
+              if fromSource publicTarget then
+                if fromSource originalTarget then
+                  let agrees ← liftTermElabM <|
+                    Meta.isDefEq (mkConst publicTarget) (mkConst originalTarget)
+                  unless agrees do
+                    throwError "The public statement {publicTarget} differs from {originalTarget}"
+                pure publicTarget
+              else if fromSource originalTarget then
+                pure originalTarget
+              else
+                throwError "The reciprocal RH statement is missing. Checked {publicTarget} and {originalTarget}"
+
+            let declarations := env.constants.toList.filter fun (name, _) => fromSource name
+            let theorems := declarations.filterMap fun (name, info) =>
+              match info with
+              | .thmInfo info => some (name, info.type)
+              | _ => none
+            let theorems := theorems.mergeSort fun a b => a.1.toString ≤ b.1.toString
+            if theorems.isEmpty then
+              throwError "No theorems found in {sourceModule}"
+
+            let allowed := #[`propext, `Classical.choice, `Quot.sound]
+            let ownAxioms := declarations.filterMap fun (name, info) =>
+              match info with
+              | .axiomInfo _ => some name.toString
+              | _ => none
+            let mut rows : Array String := #[]
+            let mut errors : Array String := #[]
+            let mut proofs : Array String := #[]
+
+            for (name, type) in theorems do
+              let axioms ← collectAxioms name
+              let unexpected := axioms.filter fun dependency => !allowed.contains dependency
+              let listed :=
+                if axioms.isEmpty then "None"
+                else String.intercalate ", " (axioms.toList.map fun dependency => s!"`{dependency}`")
+              rows := rows.push s!"| `{name}` | {listed} |"
+              if unexpected.isEmpty then
+                let provesTarget ← liftTermElabM <| Meta.isDefEq type (mkConst target)
+                if provesTarget then
+                  proofs := proofs.push s!"`{name}`"
+              else
+                errors := errors.push s!"`{name}` uses {unexpected.toList.map Name.toString}"
+
+            let proofStatus :=
+              if proofs.isEmpty then "UNPROVED — no checked theorem of the target type was found."
+              else "PROVED by " ++ String.intercalate ", " proofs.toList
+            let passed := !proofs.isEmpty && errors.isEmpty && ownAxioms.isEmpty
+            let decision := if passed then "PASS" else "FAIL"
+            let report := [
+              "## Lean theorem and axiom report",
+              "",
+              s!"**Decision {decision}**",
+              "",
+              "- Build completed.",
+              s!"- Resolved proof target `{target}`",
+              s!"- Proof status {proofStatus}",
+              s!"- Theorems checked {theorems.length}",
+              "",
+              "| Theorem | Transitive axioms |",
+              "| --- | --- |"
+            ] ++ rows.toList ++
+              (if ownAxioms.isEmpty then [] else
+                ["", "Axioms declared in this file", ""] ++ ownAxioms.map (fun name => s!"- `{name}`")) ++
+              (if errors.isEmpty then [] else
+                ["", "Unexpected dependencies", ""] ++ errors.toList.map (fun message => s!"- {message}"))
+            let some reportPath ← liftIO <| IO.getEnv "LEAN_AUDIT_REPORT"
+              | throwError "LEAN_AUDIT_REPORT is missing"
+            liftIO <| IO.FS.writeFile reportPath (String.intercalate "\n" report ++ "\n")
+            unless passed do
+              throwError "Proof audit failed. See the Lean theorem and axiom report."
+          LEAN
+          lean "$RUNNER_TEMP/LeanAudit.lean"
+
+      - name: Publish audit summary
+        if: always()
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/lean-audit.md"
+          if [[ -s "$report" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s\n' '## Lean theorem and axiom report' '' \
+              '**Decision FAIL**' '' \
+              'The audit did not finish. The failed step contains the setup, build, or audit error.' \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
