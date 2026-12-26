@@ -1,6 +1,936 @@
 import Lean
 
 /-!
+# Riemann forward and reverse reciprocal derivation
+
+Based on *RIEMANN proof* by Jake McDonough, Institute for Higher Thinking.
+
+## The three originating points
+
+The construction starts with \(A=(6,0,0)\), \(B=(0,6,0)\), and \(C=(0,0,6)\).
+Subtracting successive points gives their side vectors
+\[
+B-A=(-6,6,0),\qquad C-B=(0,-6,6),\qquad A-C=(6,0,-6).
+\]
+Each squared length is \(6^2+6^2=72\), so the triangle is equilateral.
+
+Averaging the endpoints of each side gives
+\[
+M_A=(0,3,3),\qquad M_B=(3,0,3),\qquad M_C=(3,3,0).
+\]
+Averaging the three vertices gives \(O=(2,2,2)\). The three vertices,
+three midpoints, and centre give seven distinct loci. The number of unordered
+pairs is \(7\cdot6/2=21\).
+
+In the first vertex–midpoint pair, \(A-O=(4,-2,-2)\) and \(M_A-O=(-2,1,1)\).
+Thus \(A-O=-2(M_A-O)\). Cycling the coordinates gives the other two
+vertex–midpoint identities.
+
+Run `lean RiemannHypothesis.lean` to check the file.
+Run `lean --run RiemannHypothesis.lean` to execute the construction checks.
+-/
+
+namespace ReciprocalGeometryDecide
+
+structure LatticePoint where
+  x : Int
+  y : Int
+  z : Int
+  deriving DecidableEq
+
+def LatticePoint.add (p q : LatticePoint) : LatticePoint :=
+  ⟨p.x + q.x, p.y + q.y, p.z + q.z⟩
+
+def LatticePoint.sub (p q : LatticePoint) : LatticePoint :=
+  ⟨p.x - q.x, p.y - q.y, p.z - q.z⟩
+
+def LatticePoint.scale (k : Int) (p : LatticePoint) : LatticePoint :=
+  ⟨k * p.x, k * p.y, k * p.z⟩
+
+def LatticePoint.div (p : LatticePoint) (k : Int) : LatticePoint :=
+  ⟨p.x / k, p.y / k, p.z / k⟩
+
+def LatticePoint.dot (p q : LatticePoint) : Int := p.x * q.x + p.y * q.y + p.z * q.z
+
+def LatticePoint.sqDist (p q : LatticePoint) : Int :=
+  (p.sub q).dot (p.sub q)
+
+abbrev vertexA : LatticePoint := ⟨6, 0, 0⟩
+
+abbrev vertexB : LatticePoint := ⟨0, 6, 0⟩
+
+abbrev vertexC : LatticePoint := ⟨0, 0, 6⟩
+
+abbrev midpointA : LatticePoint := (vertexB.add vertexC).div 2
+
+abbrev midpointB : LatticePoint := (vertexC.add vertexA).div 2
+
+abbrev midpointC : LatticePoint := (vertexA.add vertexB).div 2
+
+abbrev origin : LatticePoint := ((vertexA.add vertexB).add vertexC).div 3
+
+def loci : List LatticePoint :=
+  [vertexA, vertexB, vertexC, midpointA, midpointB, midpointC, origin]
+
+def unorderedPairs {α : Type} : List α → List (α × α)
+  | [] => []
+  | a :: rest => rest.map (a, ·) ++ unorderedPairs rest
+
+def originating_geometry : Bool :=
+  decide (vertexA.sqDist vertexB = vertexB.sqDist vertexC ∧
+    vertexB.sqDist vertexC = vertexC.sqDist vertexA ∧
+    loci.length = 7 ∧ loci.Nodup ∧ (unorderedPairs loci).length = 21 ∧
+    vertexA.sub origin = (midpointA.sub origin).scale (-2) ∧
+    vertexB.sub origin = (midpointB.sub origin).scale (-2) ∧
+    vertexC.sub origin = (midpointC.sub origin).scale (-2) ∧
+    (((vertexA.sub origin).add (vertexB.sub origin)).add (vertexC.sub origin)) = ⟨0, 0, 0⟩)
+
+/-- Exact rational measures are compared by cross multiplication. -/
+structure Measure where
+  numerator : Nat
+  denominator : Nat
+  deriving DecidableEq
+
+def Measure.same (p q : Measure) : Bool :=
+  decide (p.numerator * q.denominator = q.numerator * p.denominator)
+
+/-- The originating 21 square components. -/
+def squareSides : List Nat :=
+  [2, 4, 6, 7, 8, 9, 11, 15, 16, 17, 18, 19, 24, 25, 27, 29, 33, 35, 37, 42, 50]
+
+def square_sizes : Bool :=
+  decide (squareSides.length = 21 ∧ squareSides.Nodup)
+
+def square_area : Bool :=
+  decide ((squareSides.map (· ^ 2)).sum = 112 ^ 2)
+
+def square_boundary_sums : Bool :=
+  decide (50 + 35 + 27 = (112 : Nat) ∧ 50 + 29 + 33 = 112 ∧
+    33 + 37 + 42 = 112 ∧ 27 + 19 + 24 + 42 = 112)
+
+structure AdditiveTriple where
+  a : Nat
+  b : Nat
+  c : Nat
+  deriving DecidableEq
+
+/-- Each summand pair is in increasing order. The sum is determined by the pair. -/
+def additiveTriples : List AdditiveTriple :=
+  squareSides.flatMap fun a =>
+    squareSides.filterMap fun b =>
+      if a < b && squareSides.contains (a + b) then some ⟨a, b, a + b⟩ else none
+
+def AdditiveTriple.allEven (r : AdditiveTriple) : Bool :=
+  r.a % 2 == 0 && r.b % 2 == 0 && r.c % 2 == 0
+
+def additive_triple_counts : Bool :=
+  decide (additiveTriples.length = 56 ∧
+    additiveTriples.filter AdditiveTriple.allEven =
+      [⟨2, 4, 6⟩, ⟨2, 6, 8⟩, ⟨2, 16, 18⟩, ⟨6, 18, 24⟩,
+       ⟨8, 16, 24⟩, ⟨8, 42, 50⟩, ⟨18, 24, 42⟩] ∧
+    (additiveTriples.filter (fun r => !r.allEven)).length = 49 ∧
+    (additiveTriples.map (fun _ => 2)).sum = 112 ∧
+    (additiveTriples.map (fun _ => 3)).sum = 168)
+
+/-- The second entries of the additive triples, indexed by their first entry. -/
+private def additivePartners : Nat → List Nat
+  | 2 => [4, 6, 7, 9, 15, 16, 17, 25, 27, 33, 35]
+  | 4 => [7, 11, 15, 25, 29, 33]
+  | 6 => [9, 11, 18, 19, 27, 29]
+  | 7 => [8, 9, 11, 17, 18, 35]
+  | 8 => [9, 11, 16, 17, 19, 25, 27, 29, 42]
+  | 9 => [15, 16, 18, 24, 33]
+  | 11 => [16, 18, 24]
+  | 15 => [18, 27, 35]
+  | 16 => [17, 19]
+  | 17 => [18, 25, 33]
+  | 18 => [19, 24]
+  | _ => []
+
+def additive_partner_table : Bool :=
+  decide (squareSides.flatMap (fun a => (additivePartners a).map (fun b => ⟨a, b, a + b⟩)) =
+      additiveTriples)
+
+/-- A cover lists its triples by increasing least entry. At each step the least
+uncovered measure is the first entry of its triple. -/
+def additivePartitions : Nat → List Nat → List (List AdditiveTriple)
+  | _, [] => [[]]
+  | 0, _ :: _ => []
+  | fuel + 1, a :: rest =>
+      (additivePartners a).flatMap fun b =>
+        let c := a + b
+        if rest.contains b && rest.contains c then
+          (additivePartitions fuel ((rest.erase b).erase c)).map (⟨a, b, c⟩ :: ·)
+        else []
+
+/-- Covers consume the least remaining side and erase the other two entries
+of its triple before recursively covering the remaining sides. -/
+def isAdditivePartition : List Nat → List AdditiveTriple → Bool
+  | [], [] => true
+  | a :: rest, r :: rows =>
+      decide (r ∈ additiveTriples ∧ r.a = a ∧ r.b ∈ rest ∧ r.c ∈ rest) &&
+        isAdditivePartition ((rest.erase r.b).erase r.c) rows
+  | _, _ => false
+
+def additive_partitions_count : Bool :=
+  decide ((additivePartitions 7 squareSides).length = 14 ∧
+    (additivePartitions 7 squareSides).Nodup)
+
+def signedRows : List (Int × Int × Int) :=
+  [(15, 35, -50), (42, -25, -17), (-33, 37, -4), (-2, -27, 29),
+    (-24, 6, 18), (11, -19, 8), (-9, -7, 16)]
+
+def signedRowSquares : List Nat :=
+  signedRows.map fun (a, b, c) => a.natAbs ^ 2 + b.natAbs ^ 2 + c.natAbs ^ 2
+
+private def insertAscending (n : Nat) : List Nat → List Nat
+  | [] => [n]
+  | m :: rest => if n ≤ m then n :: m :: rest else m :: insertAscending n rest
+
+def originating_measure_112 : Bool :=
+  decide (squareSides.length = 21 ∧
+    signedRows.all (fun (a, b, c) => decide (a + b + c = 0)) = true ∧
+    (signedRows.flatMap fun (a, b, c) => [a.natAbs, b.natAbs, c.natAbs]).foldr
+      insertAscending [] = squareSides ∧
+    signedRowSquares = [3950, 2678, 2474, 1574, 936, 546, 386] ∧
+    signedRowSquares.sum = 112 ^ 2 ∧
+    7 * 8 = 56 ∧ 7 * 8 * 2 = 112 ∧ 7 * 8 * 3 = 168 ∧
+    7 * 3 = 21 ∧ 21 * 4 = 84 ∧ 84 * 2 = 168 ∧
+    84 / 4 = 21 ∧ 21 / 3 = 7 ∧ 7 / 7 = 1 ∧
+    (Measure.mk 56 112).same ⟨1, 2⟩)
+
+def originatingMeasures : List Int :=
+  [origin.sqDist midpointA, origin.sqDist vertexA, vertexA.sqDist midpointA,
+    vertexA.sqDist vertexB].map (· / origin.sqDist midpointA)
+
+def inner_outer_circular_proportions : Bool :=
+  decide (origin.sqDist midpointA = 6 ∧ origin.sqDist midpointB = 6 ∧ origin.sqDist midpointC = 6 ∧
+    origin.sqDist vertexA = 24 ∧ origin.sqDist vertexB = 24 ∧ origin.sqDist vertexC = 24 ∧
+    vertexA.sqDist midpointA = 54 ∧ vertexA.sqDist vertexB = 72 ∧
+    (vertexA.sub origin).dot (vertexB.sub origin) = -12 ∧
+    originatingMeasures = [1, 4, 9, 12] ∧
+    1 + 12 = 13 ∧ 4 + 9 = 13 ∧ 1 + 4 + 9 + 12 = 26 ∧
+    (Measure.mk 13 26).same ⟨56, 112⟩ ∧ (Measure.mk 13 26).same ⟨1, 2⟩)
+
+def generatedCircleCenter (vertex : LatticePoint) : LatticePoint := (vertex.add origin).div 2
+
+def generated_circle_measures : Bool :=
+  decide (let check := fun vertex m₁ m₂ =>
+      [vertex, origin, m₁, m₂].map (fun p => p.sqDist (generatedCircleCenter vertex))
+    let inner := origin.sqDist midpointA
+    check vertexA midpointB midpointC = [inner, inner, inner, inner] ∧
+    check vertexB midpointC midpointA = [inner, inner, inner, inner] ∧
+    check vertexC midpointA midpointB = [inner, inner, inner, inner])
+
+def baseMeasure : Int := origin.sqDist midpointC
+
+def measureA : Int := origin.sqDist midpointC / baseMeasure
+
+def measureB : Int := origin.sqDist vertexA / baseMeasure
+
+def measureC : Int := vertexA.sqDist midpointA / baseMeasure
+
+def measureD : Int := vertexA.sqDist vertexB / baseMeasure
+
+def reciprocalSequence : List Int :=
+  [measureB - measureA, measureA + measureB, measureC - measureA,
+   measureA + measureD, measureC + measureD]
+
+def reciprocal_fibonacci : Bool :=
+  decide (reciprocalSequence = [3, 5, 8, 13, 21] ∧
+    measureB - measureA = measureD - measureC ∧
+    measureA + measureB = measureC - measureB ∧
+    measureC - measureA = measureD - measureB ∧
+    measureA + measureD = measureB + measureC ∧
+    (measureB - measureA) + (measureA + measureB) = measureC - measureA ∧
+    (measureA + measureB) + (measureC - measureA) = measureA + measureD ∧
+    (measureC - measureA) + (measureA + measureD) = measureC + measureD)
+
+def totalMeasure : Int := measureA + measureB + measureC + measureD
+
+def complement (m : Int) : Int := measureA + measureD - m
+
+def reciprocal_pairs : Bool :=
+  decide ([(measureA + measureB, measureC + measureD),
+     (measureA + measureC, measureB + measureD),
+     (measureA + measureD, measureB + measureC)] = [(5, 21), (10, 16), (13, 13)] ∧
+    [complement measureA, complement measureB, complement measureC, complement measureD] =
+      [measureD, measureC, measureB, measureA] ∧
+    totalMeasure = 26 ∧
+    [7 * (measureC - measureA), 7 * (measureB + measureD), 7 * (measureD + measureD)] =
+      [56, 112, 168])
+
+def construction_counts : Bool :=
+  decide (56 * 2 = (112 : Nat) ∧ 56 * 3 = 168 ∧ 168 - 56 = 112 ∧
+    9 + 3 * 4 = 21 ∧ 21 * 2 = 42 ∧ 21 * 4 = 84 ∧ 84 * 2 = 168 ∧
+    84 / 4 = 21 ∧ 21 / 3 = 7 ∧ 7 / 7 = 1)
+
+/-- Successive ratios are represented by integer pairs. Their update uses
+only (a,b) ↦ (b,a+b). -/
+def fibonacci_ratio_pair_steps : Bool :=
+  decide (let ratios := reciprocalSequence.zip (reciprocalSequence.drop 1)
+    ratios = [(3, 5), (5, 8), (8, 13), (13, 21)] ∧
+    (ratios.dropLast.map fun (a, b) => (b, a + b)) = ratios.drop 1)
+
+/-- Coefficients `a + bg`, with the exact golden relation `g² = 1 - g`. -/
+structure GoldenMeasure where
+  constant : Int
+  coefficient : Int
+  deriving DecidableEq
+
+def goldenRatio : GoldenMeasure := ⟨0, 1⟩
+
+def GoldenMeasure.add (p q : GoldenMeasure) : GoldenMeasure :=
+  ⟨p.constant + q.constant, p.coefficient + q.coefficient⟩
+
+def GoldenMeasure.mul (p q : GoldenMeasure) : GoldenMeasure :=
+  let product := p.coefficient * q.coefficient
+  ⟨p.constant * q.constant + product,
+    p.constant * q.coefficient + p.coefficient * q.constant - product⟩
+
+def golden_ratio_identities : Bool :=
+  decide (let unit : GoldenMeasure := ⟨1, 0⟩
+    let square := goldenRatio.mul goldenRatio
+    goldenRatio.add square = unit ∧ (unit.add goldenRatio).mul goldenRatio = unit ∧
+    goldenRatio.mul (unit.add goldenRatio) = unit)
+
+def LatticePoint.rotate120 (p : LatticePoint) : LatticePoint := ⟨p.z, p.x, p.y⟩
+
+def LatticePoint.rotateTurns (p : LatticePoint) : Nat → LatticePoint
+  | 0 => p
+  | n + 1 => (p.rotateTurns n).rotate120
+
+def originating_rotation : Bool :=
+  decide (vertexA.rotate120 = vertexB ∧ vertexB.rotate120 = vertexC ∧ vertexC.rotate120 = vertexA ∧
+    midpointA.rotate120 = midpointB ∧ midpointB.rotate120 = midpointC ∧
+    midpointC.rotate120 = midpointA ∧ origin.rotate120 = origin)
+
+def LatticePoint.rotate120_three (p : LatticePoint) : Bool :=
+  decide (p.rotate120.rotate120.rotate120 = p)
+
+def LatticePoint.rotateTurns_cycle (p : LatticePoint) (n : Nat) : Bool :=
+  decide (p.rotateTurns (3 * n) = p)
+
+def originating_rotation_cycle_displacements (n : Nat) : Bool :=
+  decide (let a := vertexA.sub origin
+    let m := midpointA.sub origin
+    ((a.rotateTurns (3 * n)).add (a.rotateTurns (3 * n + 1))).add
+        (a.rotateTurns (3 * n + 2)) = ⟨0, 0, 0⟩ ∧
+    ((m.rotateTurns (3 * n)).add (m.rotateTurns (3 * n + 1))).add
+        (m.rotateTurns (3 * n + 2)) = ⟨0, 0, 0⟩)
+
+abbrev opposingVertexA : LatticePoint := (midpointA.scale 2).sub vertexA
+
+abbrev opposingOrigin : LatticePoint := ((opposingVertexA.add vertexB).add vertexC).div 3
+
+def opposing_equilateral_triangles : Bool :=
+  decide (let e := (vertexC.sub vertexB).div 2
+    let w := vertexA.sub midpointA
+    e.dot w = 0 ∧ w.dot w = 3 * e.dot e ∧
+    vertexA.sqDist origin = 24 ∧ opposingVertexA.sqDist opposingOrigin = 24 ∧
+    midpointA.sqDist origin = 6 ∧ midpointA.sqDist opposingOrigin = 6)
+
+structure LatticeTriangle where
+  a : LatticePoint
+  b : LatticePoint
+  c : LatticePoint
+  deriving DecidableEq
+
+namespace LatticeTriangle
+
+/-- A grid point at exact barycentric coordinates ((n-i-j)/n, i/n, j/n).
+All calls in the construction have integral coordinates at the chosen scale. -/
+def gridPoint (t : LatticeTriangle) (n i j : Nat) : LatticePoint :=
+  (((t.a.scale ((n : Int) - i - j)).add (t.b.scale i)).add (t.c.scale j)).div n
+
+/-- The two orientations of the triangular grid inside the parent triangle. -/
+def subdivide (t : LatticeTriangle) (n : Nat) : List LatticeTriangle :=
+  (List.range n).flatMap fun i =>
+    (List.range (n - i)).flatMap fun j =>
+      let p := t.gridPoint n
+      let up : LatticeTriangle := ⟨p i j, p (i + 1) j, p i (j + 1)⟩
+      if i + j + 1 < n then
+        [up, ⟨p (i + 1) j, p i (j + 1), p (i + 1) (j + 1)⟩]
+      else [up]
+
+def equilateral (t : LatticeTriangle) : Bool :=
+  let ab := t.a.sqDist t.b
+  0 < ab && ab == t.b.sqDist t.c && ab == t.c.sqDist t.a
+
+end LatticeTriangle
+
+/-- The original vertices are scaled by four to keep every refined vertex integral. -/
+def scaledTriangle : LatticeTriangle :=
+  ⟨vertexA.scale 4, vertexB.scale 4, vertexC.scale 4⟩
+
+def initialFour : List LatticeTriangle := scaledTriangle.subdivide 2
+
+def triangles21 : List LatticeTriangle :=
+  initialFour.flatMap fun t =>
+    let atCorner := [t.a, t.b, t.c].any fun p =>
+      decide (p = scaledTriangle.a ∨ p = scaledTriangle.b ∨ p = scaledTriangle.c)
+    t.subdivide (if atCorner then 2 else 3)
+
+def triangles84 : List LatticeTriangle := triangles21.flatMap fun t => t.subdivide 2
+
+def subdivisions_certificate : Bool :=
+  decide (initialFour.length = 4 ∧
+    triangles21.length = 21 ∧ triangles21.Nodup ∧
+    triangles21.all LatticeTriangle.equilateral = true ∧
+    triangles84.length = 84 ∧ triangles84.Nodup ∧
+    triangles84.all LatticeTriangle.equilateral = true)
+
+/-- The edge length in unit lattice steps, for the aligned grid triangles. -/
+private def edgeSteps (t : LatticeTriangle) : Nat :=
+  ((t.a.x - t.b.x).natAbs + (t.a.y - t.b.y).natAbs + (t.a.z - t.b.z).natAbs) / 2
+
+def subdivisions_elementary_cell_counts : Bool :=
+  decide (edgeSteps scaledTriangle = 24 ∧
+    (triangles21.map (fun t => edgeSteps t ^ 2)).sum = 576 ∧
+    (triangles84.map (fun t => edgeSteps t ^ 2)).sum = 576)
+
+private def pointCode (p : LatticePoint) : Nat := ((p.x * 25 + p.y) * 25 + p.z).toNat
+
+private def insertVertex (p : LatticePoint) : List LatticePoint → List LatticePoint
+  | [] => [p]
+  | q :: rest =>
+    if pointCode p ≤ pointCode q then p :: q :: rest else q :: insertVertex p rest
+
+/-- Partition on each bit from most significant to least significant. -/
+private def sortCells : Nat → Nat → List (Nat × List LatticePoint) → List (Nat × List LatticePoint)
+  | 0, _, cells => cells
+  | _ + 1, _, [] => []
+  | _ + 1, _, [cell] => [cell]
+  | bits + 1, mask, a :: b :: rest =>
+    let (left, right) := (a :: b :: rest).partition (fun c => c.1 &&& mask == 0)
+    sortCells bits (mask / 2) left ++ sortCells bits (mask / 2) right
+
+/-- Vertex-order-independent unit cells, in one common order for comparison. -/
+private def unitCells (ts : List LatticeTriangle) : List (List LatticePoint) :=
+  let keyed := (ts.flatMap fun t => t.subdivide (edgeSteps t)).map fun t =>
+    let vertices := [t.a, t.b, t.c].foldr insertVertex []
+    (vertices.foldl (fun acc p => 15625 * acc + pointCode p) 0, vertices)
+  (sortCells 42 (2 ^ 41) keyed).map Prod.snd
+
+/-- Executable comparison of the complete cell lists of the subdivisions. -/
+def subdivisionsSameGridCheck : Bool :=
+  decide ((unitCells [scaledTriangle]).length = 576 ∧
+    (unitCells [scaledTriangle]).Nodup ∧
+    unitCells triangles21 = unitCells [scaledTriangle] ∧
+    unitCells triangles84 = unitCells [scaledTriangle])
+
+/-- The two circle equations in the common coordinates, with denominators cleared. -/
+def positiveCircle (u v width : Nat) : Bool :=
+  decide (u * u + 3 * (v * v) = width * width + 2 * v * width)
+
+def negativeCircle (u v width : Nat) : Bool :=
+  decide (u * u + 3 * (v * v) + 2 * v * width = width * width)
+
+/-- The common part of the two deviations at normalized coordinates
+`(u / width, v / width)`, multiplied by `width²` for exact integer arithmetic. -/
+def outlineRadialDeviation (u v : Int) (width : Nat) : Int :=
+  u ^ 2 + 3 * v ^ 2 - (width : Int) ^ 2
+
+/-- The two independently evaluated deviations `Q - 2vw` and `Q + 2vw`. -/
+def outlineDeviations (u v : Int) (width : Nat) : Int × Int :=
+  let q := outlineRadialDeviation u v width
+  let transverse := 2 * v * (width : Int)
+  (q - transverse, q + transverse)
+
+def outlineSquaredDeviation (u v : Int) (width : Nat) : Int :=
+  let (first, second) := outlineDeviations u v width
+  first ^ 2 + second ^ 2
+
+def outlineSquaredDeviationExpansion (u v : Int) (width : Nat) : Int :=
+  let q := outlineRadialDeviation u v width
+  2 * q ^ 2 + 8 * (v * (width : Int)) ^ 2
+
+/-- Check the expansion on the supplied signed coordinates. -/
+def outlineSquaredDeviationIdentity (u v : Int) (width : Nat) : Bool :=
+  decide (outlineSquaredDeviation u v width = outlineSquaredDeviationExpansion u v width)
+
+/-- Test for simultaneous zero deviation at the supplied coordinates. -/
+def outlinesHaveContactAt (u v : Int) (width : Nat) : Bool :=
+  decide (width > 0 ∧ outlineSquaredDeviation u v width = 0)
+
+/-- For positive width, zero total squared deviation gives `v = 0` and
+`u² = width²`. Return both solutions as coordinate numerators. -/
+def outlineContactCoordinates : Nat → List (Int × Int)
+  | 0 => []
+  | width + 1 =>
+    let w := Int.ofNat (width + 1)
+    [(-w, 0), (w, 0)]
+
+/-- Map the two normalized coordinate solutions into the original lattice. -/
+def outlineContactVertices : List LatticePoint :=
+  let e := (vertexC.sub vertexB).div 2
+  (outlineContactCoordinates 1).map fun (u, _) => midpointA.add (e.scale u)
+
+/-- Check both deviations at each of the two computed solutions and identify the vertices. -/
+def outlineContactsCheck : Bool :=
+  (outlineContactCoordinates 1).all (fun (u, v) => decide (outlineDeviations u v 1 = (0, 0))) &&
+    decide (outlineContactVertices = [vertexB, vertexC])
+
+/-- Exact homogeneous coordinates for the opposing wave outlines. -/
+structure WavePair where
+  x : Nat
+  opposingX : Nat
+  height : Measure
+  deriving DecidableEq
+
+def WavePair.width (p : WavePair) : Nat := p.x + p.opposingX
+
+def WavePair.hasValidCoordinates (p : WavePair) : Bool :=
+  decide (p.width > 0 ∧ p.height.denominator > 0)
+
+def WavePair.position (p : WavePair) : Measure × Measure :=
+  (⟨p.x, p.width⟩, p.height)
+
+def WavePair.opposingPosition (p : WavePair) : Measure × Measure :=
+  (⟨p.opposingX, p.width⟩, p.height)
+
+def WavePair.midpoint (p : WavePair) : Measure × Measure :=
+  (⟨p.x + p.opposingX, 2 * p.width⟩, p.height)
+
+def wave_reciprocal_midpoint (p : WavePair) : Bool :=
+  p.hasValidCoordinates && decide ((p.midpoint.1).same ⟨1, 2⟩ ∧ p.midpoint.2 = p.height)
+
+def WavePair.reflected (p : WavePair) : WavePair :=
+  ⟨p.opposingX, p.x, p.height⟩
+
+def wave_reflection_involution (p : WavePair) : Bool :=
+  decide (p.reflected.reflected = p)
+
+def wave_reflection_exchanges_positions (p : WavePair) : Bool :=
+  decide (p.reflected.position = p.opposingPosition ∧
+    p.reflected.opposingPosition = p.position)
+
+/-- The seven positive side lengths have a shared positive denominator.
+The stored tails represent the numerators minus one, in path order. -/
+structure SevenTrianglePath where
+  first : Nat
+  second : Nat
+  third : Nat
+  fourth : Nat
+  fifth : Nat
+  sixth : Nat
+  seventh : Nat
+  denominatorTail : Nat
+
+def SevenTrianglePath.rotate (p : SevenTrianglePath) : SevenTrianglePath :=
+  ⟨p.second, p.third, p.fourth, p.fifth, p.sixth, p.seventh, p.first, p.denominatorTail⟩
+
+def SevenTrianglePath.schedule (p : SevenTrianglePath) : Nat → SevenTrianglePath
+  | 0 => p
+  | n + 1 => (p.schedule n).rotate
+
+def SevenTrianglePath.sideNumerator (p : SevenTrianglePath) (n : Nat) : Nat :=
+  (p.schedule n).first + 1
+
+def SevenTrianglePath.side_repeats (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (p.sideNumerator (n + 7) = p.sideNumerator n)
+
+def SevenTrianglePath.heightNumerator (p : SevenTrianglePath) : Nat → Nat
+  | 0 => 0
+  | n + 1 => p.heightNumerator n + p.sideNumerator n
+
+def SevenTrianglePath.crossingHeight (p : SevenTrianglePath) (n : Nat) : Measure :=
+  ⟨p.heightNumerator n, p.denominatorTail + 1⟩
+
+def SevenTrianglePath.crossing_height_zero (p : SevenTrianglePath) : Bool :=
+  decide (p.crossingHeight 0 = ⟨0, p.denominatorTail + 1⟩)
+
+def SevenTrianglePath.crossing_height_step (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (p.heightNumerator n < p.heightNumerator (n + 1))
+
+def SevenTrianglePath.crossing_height_seven (p : SevenTrianglePath) : Bool :=
+  decide (p.heightNumerator 7 =
+      [p.first, p.second, p.third, p.fourth, p.fifth, p.sixth, p.seventh].foldl
+        (fun height tail => height + (tail + 1)) 0)
+
+def SevenTrianglePath.crossing_height_next_block (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (p.heightNumerator (n + 7) = p.heightNumerator n + p.heightNumerator 7)
+
+def SevenTrianglePath.crossing_height_next_cycle (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (p.heightNumerator (n + 14) = p.heightNumerator n + 2 * p.heightNumerator 7)
+
+def lobeSide : Nat → Bool
+  | 0 => true
+  | n + 1 => !(lobeSide n)
+
+def lobe_side_next_block (n : Nat) : Bool :=
+  decide (lobeSide (n + 7) = !(lobeSide n))
+
+/-- An equilateral wave triangle in coordinates relative to `x = 1/2`.
+The base runs from `height` to `height + side`, and the apex has doubled
+ordinate `2 * height + side` and doubled transverse magnitude `side`. -/
+structure WaveTriangle where
+  height : Nat
+  side : Nat
+  right : Bool
+  denominator : Nat
+  deriving DecidableEq
+
+def WaveTriangle.reflectedShift (t : WaveTriangle) (offset : Nat) : WaveTriangle :=
+  ⟨t.height + offset, t.side, !t.right, t.denominator⟩
+
+def SevenTrianglePath.crossingTriangle (p : SevenTrianglePath) (n : Nat) : WaveTriangle :=
+  ⟨p.heightNumerator n, p.sideNumerator n, lobeSide n, p.denominatorTail + 1⟩
+
+def SevenTrianglePath.crossing_triangle_next_block (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (p.crossingTriangle (n + 7) = (p.crossingTriangle n).reflectedShift (p.heightNumerator 7))
+
+def SevenTrianglePath.crossing_fixed (p : SevenTrianglePath) (n : Nat) : Bool :=
+  let contact : WavePair := ⟨1, 1, p.crossingHeight n⟩
+  decide (contact.reflected = contact ∧ (contact.position.1).same ⟨1, 2⟩)
+
+def WaveTriangle.equal_squared_sides (t : WaveTriangle) : Bool :=
+  decide (let d := t.side
+    (2 * d) * (2 * d) = 3 * (d * d) + d * d)
+
+/-- Exact membership in the filled triangle. `x` is the unsigned transverse
+numerator with orientation `right`. Both coordinates use the denominator
+`2 * t.denominator * (scaleTail + 1)`. -/
+def WaveTriangle.contains (t : WaveTriangle) (right : Bool) (x y scaleTail : Nat) : Bool :=
+  decide (let scale := 2 * (scaleTail + 1)
+  (x = 0 ∨ right = t.right) ∧
+    t.height * scale + x ≤ y ∧ y + x ≤ (t.height + t.side) * scale)
+
+/-- The two sides of an exact signed quantity, compared by cross addition. -/
+structure SignedMeasure where
+  positive : Nat
+  negative : Nat
+  deriving DecidableEq
+
+def SignedMeasure.same (a b : SignedMeasure) : Bool :=
+  decide (a.positive + b.negative = b.positive + a.negative)
+
+def WavePair.deviation (p : WavePair) : SignedMeasure := ⟨p.x, p.opposingX⟩
+
+def WavePair.opposingDeviation (p : WavePair) : SignedMeasure := ⟨p.opposingX, p.x⟩
+
+def wave_squared_deviation (p : WavePair) (heightNumerator : Nat) : Bool :=
+  decide ((SignedMeasure.mk (p.x * p.x + heightNumerator * heightNumerator)
+       (p.opposingX * p.opposingX + heightNumerator * heightNumerator)).same
+      ⟨p.x * p.width, p.opposingX * p.width⟩)
+
+/-- The squared magnitude of `(s - 1) / s` in homogeneous coordinates,
+where the height numerator has the same scale as the two transverse numerators. -/
+def WavePair.reciprocalCoordinateNormSq (p : WavePair) (heightNumerator : Nat) : Measure :=
+  let tSq := heightNumerator * heightNumerator
+  ⟨p.opposingX * p.opposingX + tSq, p.x * p.x + tSq⟩
+
+def SignedMeasure.add (a b : SignedMeasure) : SignedMeasure :=
+  ⟨a.positive + b.positive, a.negative + b.negative⟩
+
+def SignedMeasure.sub (a b : SignedMeasure) : SignedMeasure :=
+  ⟨a.positive + b.negative, a.negative + b.positive⟩
+
+def SignedMeasure.mul (a b : SignedMeasure) : SignedMeasure :=
+  ⟨a.positive * b.positive + a.negative * b.negative,
+   a.positive * b.negative + a.negative * b.positive⟩
+
+def SignedMeasure.neg (a : SignedMeasure) : SignedMeasure := ⟨a.negative, a.positive⟩
+
+def WaveTriangle.apexDisplacement (t : WaveTriangle) : SignedMeasure :=
+  if t.right then ⟨t.side, 0⟩ else ⟨0, t.side⟩
+
+def WaveTriangle.reflected_apex_displacement (t : WaveTriangle) (offset : Nat) : Bool :=
+  decide ((t.reflectedShift offset).apexDisplacement = t.apexDisplacement.neg)
+
+def SevenTrianglePath.crossing_block_displacement_cancels (p : SevenTrianglePath) (n : Nat) : Bool :=
+  decide (((p.crossingTriangle n).apexDisplacement.add (p.crossingTriangle (n + 7)).apexDisplacement).same
+      ⟨0, 0⟩)
+
+def SevenTrianglePath.crossingCycleDisplacement (p : SevenTrianglePath) (cycle : Nat) :
+    Nat → SignedMeasure
+  | 0 => ⟨0, 0⟩
+  | pairs + 1 =>
+    let n := 14 * cycle + pairs
+    let d := (p.crossingTriangle n).apexDisplacement.add (p.crossingTriangle (n + 7)).apexDisplacement
+    (p.crossingCycleDisplacement cycle pairs).add d
+
+def SevenTrianglePath.crossing_cycle_balance (p : SevenTrianglePath) (cycle pairs : Nat) : Bool :=
+  decide ((p.crossingCycleDisplacement cycle pairs).same ⟨0, 0⟩)
+
+def SevenTrianglePath.completedCycleDisplacement (p : SevenTrianglePath) : Nat → SignedMeasure
+  | 0 => ⟨0, 0⟩
+  | cycles + 1 => (p.completedCycleDisplacement cycles).add (p.crossingCycleDisplacement cycles 7)
+
+def SevenTrianglePath.completed_cycles_balance (p : SevenTrianglePath) (cycles : Nat) : Bool :=
+  decide ((p.completedCycleDisplacement cycles).same ⟨0, 0⟩)
+
+/-- Real and imaginary coefficients in common-denominator form. -/
+structure ComplexMeasure where
+  re : SignedMeasure
+  im : SignedMeasure
+
+def ComplexMeasure.same (a b : ComplexMeasure) : Bool :=
+  a.re.same b.re && a.im.same b.im
+
+def ComplexMeasure.add (a b : ComplexMeasure) : ComplexMeasure :=
+  ⟨a.re.add b.re, a.im.add b.im⟩
+
+def ComplexMeasure.sub (a b : ComplexMeasure) : ComplexMeasure :=
+  ⟨a.re.sub b.re, a.im.sub b.im⟩
+
+def ComplexMeasure.mul (a b : ComplexMeasure) : ComplexMeasure :=
+  ⟨(a.re.mul b.re).sub (a.im.mul b.im), (a.re.mul b.im).add (a.im.mul b.re)⟩
+
+def ComplexMeasure.neg (a : ComplexMeasure) : ComplexMeasure := ⟨a.re.neg, a.im.neg⟩
+
+/-- The cross-multiplied expression `F`, with the two values of `E` supplied as arguments. -/
+def reciprocalAnalyticDisplacement (s reflected value reflectedValue : ComplexMeasure) :
+    ComplexMeasure :=
+  (reflected.mul value).sub (s.mul reflectedValue)
+
+def reciprocal_analytic_displacement_expand
+    (s reflected value reflectedValue unit : ComplexMeasure) : Bool :=
+  decide ((reciprocalAnalyticDisplacement s reflected value reflectedValue).same
+      (((reflected.mul (value.sub unit)).sub (s.mul (reflectedValue.sub unit))).add
+        ((reflected.mul unit).sub (s.mul unit))))
+
+def WavePair.displacementAtUnit (p : WavePair) (height : SignedMeasure) : ComplexMeasure :=
+  let s : ComplexMeasure := ⟨⟨p.x, 0⟩, height⟩
+  let reflected : ComplexMeasure := ⟨⟨p.opposingX, 0⟩, height⟩
+  let unit : ComplexMeasure := ⟨⟨1, 0⟩, ⟨0, 0⟩⟩
+  reciprocalAnalyticDisplacement s reflected unit unit
+
+def reciprocal_analytic_displacement_at_unit (p : WavePair) (height : SignedMeasure) : Bool :=
+  p.hasValidCoordinates && (p.displacementAtUnit height).same ⟨p.opposingDeviation, ⟨0, 0⟩⟩
+
+/-- Direct zero test for the displacement with both supplied series values equal to one. -/
+def WavePair.isDisplacementAtUnitZero (p : WavePair) (height : SignedMeasure) : Bool :=
+  p.hasValidCoordinates && (p.displacementAtUnit height).same ⟨⟨0, 0⟩, ⟨0, 0⟩⟩
+
+/-- The positive indices of the reciprocal progression are represented by n + 1. -/
+def reciprocalRatio (n : Nat) : Measure := ⟨2 * (n + 1), 2 * (n + 1) + 1⟩
+
+def reciprocalComplement (n : Nat) : Measure := ⟨1, 2 * (n + 1) + 1⟩
+
+def reciprocal_progression (n : Nat) : Bool :=
+  decide ((reciprocalRatio n).numerator + (reciprocalComplement n).numerator =
+      (reciprocalRatio n).denominator ∧
+    (reciprocalComplement n).denominator = (reciprocalRatio n).denominator ∧
+    (Measure.mk (reciprocalComplement n).numerator (reciprocalRatio n).numerator).same
+      ⟨1, 2 * (n + 1)⟩)
+
+section FiniteReciprocalSeries
+
+/-- A signed rational numerator with positive denominator `denominatorTail + 1`. -/
+structure ExactFraction where
+  numerator : SignedMeasure
+  denominatorTail : Nat
+
+def ExactFraction.ofNat (n : Nat) : ExactFraction := ⟨⟨n, 0⟩, 0⟩
+
+def ExactFraction.denominator (q : ExactFraction) : Nat := q.denominatorTail + 1
+
+private def scaleNumerator (n : Nat) (a : SignedMeasure) : SignedMeasure :=
+  ⟨n * a.positive, n * a.negative⟩
+
+def ExactFraction.neg (q : ExactFraction) : ExactFraction :=
+  ⟨q.numerator.neg, q.denominatorTail⟩
+
+def ExactFraction.add (a b : ExactFraction) : ExactFraction :=
+  match b.numerator with
+  | ⟨0, 0⟩ => a
+  | _ =>
+    ⟨(scaleNumerator b.denominator a.numerator).add (scaleNumerator a.denominator b.numerator),
+      a.denominatorTail * b.denominator + b.denominatorTail⟩
+
+def ExactFraction.sub (a b : ExactFraction) : ExactFraction := a.add b.neg
+
+def ExactFraction.mul (a b : ExactFraction) : ExactFraction :=
+  match b.numerator with
+  | ⟨0, 0⟩ => ofNat 0
+  | _ => ⟨a.numerator.mul b.numerator, a.denominatorTail * b.denominator + b.denominatorTail⟩
+
+def ExactFraction.divideBySucc (q : ExactFraction) (n : Nat) : ExactFraction :=
+  ⟨q.numerator, q.denominatorTail * (n + 1) + n⟩
+
+def ExactFraction.lt (a b : ExactFraction) : Bool :=
+  decide (a.numerator.positive * b.denominator + b.numerator.negative * a.denominator <
+    b.numerator.positive * a.denominator + a.numerator.negative * b.denominator)
+
+def ExactFraction.close (a b : ExactFraction) (precision : Nat) : Bool :=
+  decide (let forward := a.numerator.positive * b.denominator + b.numerator.negative * a.denominator
+  let backward := b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
+  let width := a.denominator * b.denominator
+  let scale := precision + 1
+  forward * scale < backward * scale + width ∧ backward * scale < forward * scale + width)
+
+def ExactFraction.double (a : ExactFraction) : ExactFraction :=
+  ⟨a.numerator.add a.numerator, a.denominatorTail⟩
+
+structure ComplexFraction where
+  re : ExactFraction
+  im : ExactFraction
+
+def ComplexFraction.ofNat (n : Nat) : ComplexFraction := ⟨ExactFraction.ofNat n, ExactFraction.ofNat 0⟩
+
+def ComplexFraction.add (a b : ComplexFraction) : ComplexFraction := ⟨a.re.add b.re, a.im.add b.im⟩
+
+def ComplexFraction.sub (a b : ComplexFraction) : ComplexFraction := ⟨a.re.sub b.re, a.im.sub b.im⟩
+
+def ComplexFraction.neg (z : ComplexFraction) : ComplexFraction := ⟨z.re.neg, z.im.neg⟩
+
+def ComplexFraction.double (z : ComplexFraction) : ComplexFraction := ⟨z.re.double, z.im.double⟩
+
+def ComplexFraction.conj (z : ComplexFraction) : ComplexFraction := ⟨z.re, z.im.neg⟩
+
+def ComplexFraction.scale (q : ExactFraction) (z : ComplexFraction) : ComplexFraction :=
+  ⟨q.mul z.re, q.mul z.im⟩
+
+def ComplexFraction.mul (a b : ComplexFraction) : ComplexFraction :=
+  ⟨(a.re.mul b.re).sub (a.im.mul b.im), (a.re.mul b.im).add (a.im.mul b.re)⟩
+
+def ComplexFraction.divideBySucc (z : ComplexFraction) (n : Nat) : ComplexFraction :=
+  ⟨z.re.divideBySucc n, z.im.divideBySucc n⟩
+
+def ComplexFraction.close (a b : ComplexFraction) (precision : Nat) : Bool :=
+  a.re.close b.re precision && a.im.close b.im precision
+
+abbrev ComplexSequence := Nat → ComplexFraction
+
+/-- The reciprocal point `1 - s̅` at each rational approximation. -/
+def reciprocalPoint (s : ComplexSequence) : ComplexSequence :=
+  fun n => (ComplexFraction.ofNat 1).sub (s n).conj
+
+private def logTerms (ratio : ExactFraction) : Nat → ExactFraction × ExactFraction
+  | 0 => (ExactFraction.ofNat 0, ratio)
+  | n + 1 =>
+    let (sum, power) := logTerms ratio n
+    let term := ((ExactFraction.ofNat 2).mul power).divideBySucc (2 * n)
+    (sum.add term, (power.mul ratio).mul ratio)
+
+/-- The finite sum for `log m` using `2 ∑ ((m-1)/(m+1))^(2j+1)/(2j+1)`, for `m ≥ 1`. -/
+def logPartial (m terms : Nat) : ExactFraction :=
+  (logTerms ⟨⟨m - 1, 0⟩, m⟩ terms).1
+
+private def expTerms (z : ComplexFraction) : Nat → ComplexFraction × ComplexFraction
+  | 0 => (ComplexFraction.ofNat 0, ComplexFraction.ofNat 1)
+  | n + 1 =>
+    let (sum, term) := expTerms z n
+    (sum.add term, (term.mul z).divideBySucc n)
+
+/-- The rational partial sum for `m^(-s)` obtained from `exp(-s log m)`, for `m ≥ 1`. -/
+def negativePowerPartial (m : Nat) (s : ComplexSequence) (precision : Nat) : ComplexFraction :=
+  (expTerms (ComplexFraction.scale (logPartial m precision) (s precision).neg) precision).1
+
+/-- The first `terms` pairs of `E(s) = ∑ₙ ((2n)^(-s) - (2n+1)^(-s))`. -/
+def reciprocalSeriesPartial (s : ComplexSequence) (precision : Nat) : Nat → ComplexFraction
+  | 0 => ComplexFraction.ofNat 0
+  | n + 1 =>
+    let even := 2 * (n + 1)
+    let pair := (negativePowerPartial even s precision).sub
+      (negativePowerPartial (even + 1) s precision)
+    (reciprocalSeriesPartial s precision n).add pair
+
+/-- `F = (1 - s̅) E(s) - s E(1 - s̅)` before taking the two limits. -/
+def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) : ComplexFraction :=
+  let reflected := reciprocalPoint s
+  ((reflected precision).mul (reciprocalSeriesPartial s precision terms)).sub
+    ((s precision).mul (reciprocalSeriesPartial reflected precision terms))
+
+end FiniteReciprocalSeries
+
+/-- Direct membership tests for a sample point in the two opposing circles. -/
+def onBothCircles (u v width : Nat) : Bool :=
+  outlinesHaveContactAt u v width
+
+/-- Direct test for coincident wave positions with valid denominators. -/
+def WavePair.isCommonContact (p : WavePair) : Bool :=
+  p.hasValidCoordinates && decide (p.position = p.opposingPosition)
+
+/-- Test whether a sample point belongs to both filled triangles. -/
+def SevenTrianglePath.isInBothTriangles (p : SevenTrianglePath)
+    (n : Nat) (right : Bool) (x y scaleTail : Nat) : Bool :=
+  (p.crossingTriangle n).contains right x y scaleTail &&
+    (p.crossingTriangle (n + 1)).contains right x y scaleTail
+
+/-- The rational sample lies exactly on the line x = 1/2. -/
+def ComplexFraction.isOnCriticalLine (s : ComplexFraction) : Bool :=
+  let r := s.re
+  decide (2 * r.numerator.positive = r.denominator + 2 * r.numerator.negative)
+
+/-- Direct test for 0 < Re(s) < 1 at a rational sample. -/
+def ComplexFraction.isInOpenCriticalStrip (s : ComplexFraction) : Bool :=
+  (ExactFraction.ofNat 0).lt s.re && s.re.lt (ExactFraction.ofNat 1)
+
+/-- The indicated finite truncation is within 1/(tolerance + 1) of one
+in each coordinate. -/
+def seriesPartialCloseToOne (s : ComplexSequence) (terms precision tolerance : Nat) : Bool :=
+  (reciprocalSeriesPartial s precision terms).close (ComplexFraction.ofNat 1) tolerance
+
+/-- The finite cross-multiplied displacement at the specified truncation is
+within 1/(tolerance + 1) of zero in each coordinate. -/
+def seriesPartialDisplacementCloseToZero
+    (s : ComplexSequence) (terms precision tolerance : Nat) : Bool :=
+  (crossMultipliedSeriesPartial s terms precision).close (ComplexFraction.ofNat 0) tolerance
+
+/-- Direct zero test at the specified finite truncation. -/
+def seriesPartialDisplacementIsZero (s : ComplexSequence) (terms precision : Nat) : Bool :=
+  let f := crossMultipliedSeriesPartial s terms precision
+  decide (f.re.numerator.positive = f.re.numerator.negative ∧
+    f.im.numerator.positive = f.im.numerator.negative)
+
+def constructionChecks : List (String × Bool) :=
+  [("square_sizes", square_sizes),
+   ("square_area", square_area),
+   ("square_boundary_sums", square_boundary_sums),
+   ("additive_triple_counts", additive_triple_counts),
+   ("additive_partner_table", additive_partner_table),
+   ("additive_partitions_count", additive_partitions_count),
+   ("originating_measure_112", originating_measure_112),
+   ("originating_geometry", originating_geometry),
+   ("inner_outer_circular_proportions", inner_outer_circular_proportions),
+   ("generated_circle_measures", generated_circle_measures),
+   ("reciprocal_fibonacci", reciprocal_fibonacci),
+   ("reciprocal_pairs", reciprocal_pairs),
+   ("construction_counts", construction_counts),
+   ("fibonacci_ratio_pair_steps", fibonacci_ratio_pair_steps),
+   ("golden_ratio_identities", golden_ratio_identities),
+   ("originating_rotation", originating_rotation),
+   ("opposing_equilateral_triangles", opposing_equilateral_triangles),
+   ("outline_contacts", outlineContactsCheck),
+   ("subdivisions_certificate", subdivisions_certificate),
+   ("subdivisions_elementary_cell_counts", subdivisions_elementary_cell_counts),
+   ("subdivisionsSameGridCheck", subdivisionsSameGridCheck)]
+
+#eval constructionChecks
+
+-- Solve and check both signed solutions at a positive coordinate scale.
+#eval
+  (outlineContactCoordinates 1, (outlineContactCoordinates 7).map fun (u, v) => outlineDeviations u v 7)
+
+#guard outlineSquaredDeviationIdentity (-3) 2 7
+#guard outlinesHaveContactAt (-7) 0 7
+#guard outlinesHaveContactAt 7 0 7
+#guard !(outlinesHaveContactAt 7 1 7)
+#guard !(outlinesHaveContactAt 6 0 7)
+#guard !(outlinesHaveContactAt 0 0 0)
+
+-- Contact and unit-value displacement for coincident points, separated points,
+-- and invalid coordinates.
+#eval
+  let samples : List WavePair := [⟨1, 1, ⟨3, 1⟩⟩, ⟨1, 3, ⟨3, 1⟩⟩, ⟨0, 0, ⟨3, 1⟩⟩]
+  samples.map fun p => (p.isCommonContact, p.isDisplacementAtUnitZero ⟨3, 0⟩)
+
+-- Critical-line position and displacement of the two-pair finite series for
+-- 1/2 and 1/4. Use three terms in each logarithm and exponential approximation.
+#eval
+  let samples : List ComplexFraction :=
+    [⟨⟨⟨1, 0⟩, 1⟩, ExactFraction.ofNat 0⟩, ⟨⟨⟨1, 0⟩, 3⟩, ExactFraction.ofNat 0⟩]
+  samples.map fun s => (s.isOnCriticalLine, seriesPartialDisplacementIsZero (fun _ => s) 2 3)
+
+end ReciprocalGeometryDecide
+
+/-!
+## Original Lean definitions, theorems, and written derivation
+-/
+
+/-!
 # RIEMANN proof
 Forward and reverse reciprocal geometric derivation
 
@@ -9,6 +939,54 @@ Institute for Higher Thinking
 -/
 
 namespace ReciprocalEquilateralGeometry
+
+structure LatticePoint where
+  x : Int
+  y : Int
+  z : Int
+  deriving DecidableEq
+
+def LatticePoint.add (p q : LatticePoint) : LatticePoint :=
+  ⟨p.x + q.x, p.y + q.y, p.z + q.z⟩
+
+def LatticePoint.sub (p q : LatticePoint) : LatticePoint :=
+  ⟨p.x - q.x, p.y - q.y, p.z - q.z⟩
+
+def LatticePoint.scale (k : Int) (p : LatticePoint) : LatticePoint :=
+  ⟨k * p.x, k * p.y, k * p.z⟩
+
+def LatticePoint.div (p : LatticePoint) (k : Int) : LatticePoint :=
+  ⟨p.x / k, p.y / k, p.z / k⟩
+
+def LatticePoint.dot (p q : LatticePoint) : Int := p.x * q.x + p.y * q.y + p.z * q.z
+
+def LatticePoint.sqDist (p q : LatticePoint) : Int :=
+  (p.sub q).dot (p.sub q)
+
+abbrev vertexA : LatticePoint := ⟨6, 0, 0⟩
+abbrev vertexB : LatticePoint := ⟨0, 6, 0⟩
+abbrev vertexC : LatticePoint := ⟨0, 0, 6⟩
+abbrev midpointA : LatticePoint := (vertexB.add vertexC).div 2
+abbrev midpointB : LatticePoint := (vertexC.add vertexA).div 2
+abbrev midpointC : LatticePoint := (vertexA.add vertexB).div 2
+abbrev origin : LatticePoint := ((vertexA.add vertexB).add vertexC).div 3
+
+def loci : List LatticePoint :=
+  [vertexA, vertexB, vertexC, midpointA, midpointB, midpointC, origin]
+
+def unorderedPairs {α : Type} : List α → List (α × α)
+  | [] => []
+  | a :: rest => rest.map (a, ·) ++ unorderedPairs rest
+
+theorem originating_geometry :
+    vertexA.sqDist vertexB = vertexB.sqDist vertexC ∧
+    vertexB.sqDist vertexC = vertexC.sqDist vertexA ∧
+    loci.length = 7 ∧ loci.Nodup ∧ (unorderedPairs loci).length = 21 ∧
+    vertexA.sub origin = (midpointA.sub origin).scale (-2) ∧
+    vertexB.sub origin = (midpointB.sub origin).scale (-2) ∧
+    vertexC.sub origin = (midpointC.sub origin).scale (-2) ∧
+    (((vertexA.sub origin).add (vertexB.sub origin)).add (vertexC.sub origin)) = ⟨0, 0, 0⟩ := by
+  decide
 
 private theorem cancel_add_right (c : Nat) {a b : Nat} (h : a + c = b + c) : a = b := by
   induction c with
@@ -153,53 +1131,419 @@ theorem originating_measure_112 :
     84 / 4 = 21 ∧ 21 / 3 = 7 ∧ 7 / 7 = 1 ∧
     (Measure.mk 56 112).same ⟨1, 2⟩ := by decide
 
-structure LatticePoint where
-  x : Int
-  y : Int
-  z : Int
+/-!
+## From the originating triangle to the square displacements
+
+The unit vertices come from the three equidistant lattice vertices. Their
+two differences from the third vertex generate the plane of the signed rows.
+-/
+
+def triangleDisplacement (p q : Int) : LatticePoint :=
+  let a := vertexA.div 6
+  let b := vertexB.div 6
+  let c := vertexC.div 6
+  ((a.sub c).scale p).add ((b.sub c).scale q)
+
+theorem triangle_displacement_coordinates (p q : Int) :
+    triangleDisplacement p q = ⟨p, q, -(p + q)⟩ := by
+  simp [triangleDisplacement, LatticePoint.div, LatticePoint.sub, LatticePoint.scale,
+    LatticePoint.add]
+  omega
+
+theorem triangle_displacement_area (p q : Int) :
+    (triangleDisplacement p q).dot (triangleDisplacement p q) =
+      p^2 + q^2 + (p + q)^2 ∧
+    (triangleDisplacement p q).dot (triangleDisplacement p q) =
+      2 * (p^2 + p*q + q^2) := by
+  rw [triangle_displacement_coordinates]
+  constructor <;> simp only [LatticePoint.dot] <;> grind
+
+/-- The square-coordinate map into the originating plane has two equal sides. -/
+theorem triangle_plane_rhombus (n : Int) :
+    let a := triangleDisplacement n 0
+    let b := triangleDisplacement 0 n
+    let short := triangleDisplacement n (-n)
+    let long := triangleDisplacement n n
+    a.dot a = 2*n^2 ∧ b.dot b = 2*n^2 ∧
+      short.dot short = 2*n^2 ∧ long.dot long = 6*n^2 := by
+  simp only [triangle_displacement_coordinates, LatticePoint.dot]
+  constructor <;> grind
+
+def triangleRows : List LatticePoint :=
+  signedRows.map fun (p, q, _) => triangleDisplacement p q
+
+theorem signed_rows_close :
+    triangleRows = signedRows.map (fun (p, q, r) => ⟨p, q, r⟩) ∧
+    triangleRows.foldl LatticePoint.add ⟨0, 0, 0⟩ = ⟨0, 0, 0⟩ ∧
+    (triangleRows.map (fun v => v.dot v)).sum = 112^2 := by decide
+
+/-!
+## Boundary equations of the squared square
+
+The letters name the squares by position in the arrangement. The equations
+use their shared boundaries and leave the overall scale free.
+-/
+
+inductive SquareLabel where
+  | a | b | c | d | e | f | g | h | i | j | k | l | m | n | o | p | q | r | s | t | u
   deriving DecidableEq
 
-def LatticePoint.add (p q : LatticePoint) : LatticePoint :=
-  ⟨p.x + q.x, p.y + q.y, p.z + q.z⟩
+structure SquareBoundary where
+  horizontal : Bool
+  line : Nat
+  start : Nat
+  stop : Nat
+  after : List SquareLabel
+  before : List SquareLabel
+  deriving DecidableEq
 
-def LatticePoint.sub (p q : LatticePoint) : LatticePoint :=
-  ⟨p.x - q.x, p.y - q.y, p.z - q.z⟩
+def squareBoundaries : List SquareBoundary :=
+  [⟨true, 27, 85, 112, [.d, .l], [.o]⟩,
+   ⟨true, 35, 50, 93, [.h, .j, .f], [.r, .d]⟩,
+   ⟨true, 46, 82, 112, [.c, .m], [.f, .l]⟩,
+   ⟨true, 50, 0, 65, [.p, .n, .g, .a], [.u, .h]⟩,
+   ⟨true, 52, 63, 88, [.e, .k], [.a, .j, .c]⟩,
+   ⟨true, 59, 54, 70, [.i], [.g, .e]⟩,
+   ⟨true, 70, 70, 112, [.t], [.k, .m]⟩,
+   ⟨true, 75, 29, 70, [.b, .s], [.n, .i]⟩,
+   ⟨true, 79, 0, 33, [.q], [.p, .b]⟩,
+   ⟨false, 29, 50, 79, [.n, .b], [.p]⟩,
+   ⟨false, 33, 75, 112, [.s], [.b, .q]⟩,
+   ⟨false, 50, 0, 50, [.r, .h], [.u]⟩,
+   ⟨false, 54, 50, 75, [.g, .i], [.n]⟩,
+   ⟨false, 63, 50, 59, [.a, .e], [.g]⟩,
+   ⟨false, 65, 35, 52, [.j], [.h, .a]⟩,
+   ⟨false, 70, 52, 112, [.k, .t], [.e, .i, .s]⟩,
+   ⟨false, 82, 35, 52, [.f, .c], [.j]⟩,
+   ⟨false, 85, 0, 35, [.o, .d], [.r]⟩,
+   ⟨false, 88, 46, 70, [.m], [.c, .k]⟩,
+   ⟨false, 93, 27, 46, [.l], [.d, .f]⟩]
 
-def LatticePoint.scale (k : Int) (p : LatticePoint) : LatticePoint :=
-  ⟨k * p.x, k * p.y, k * p.z⟩
+def SquareBoundary.balances (edge : SquareBoundary) (length : SquareLabel → Int) : Prop :=
+  (edge.after.map length).sum = (edge.before.map length).sum
 
-def LatticePoint.div (p : LatticePoint) (k : Int) : LatticePoint :=
-  ⟨p.x / k, p.y / k, p.z / k⟩
+def SquareBoundariesBalance (length : SquareLabel → Int) : Prop :=
+  ∀ edge ∈ squareBoundaries, edge.balances length
 
-def LatticePoint.dot (p q : LatticePoint) : Int := p.x * q.x + p.y * q.y + p.z * q.z
+/-- The three reduced equations give the progression before normalization. -/
+theorem square_seed_proportions (a b c d : Int)
+    (first : a - 2*b + 5*c - 3*d = 0)
+    (second : 3*a + 15*b + c - 9*d = 0)
+    (third : 6*a - 21*b + 4*c + 6*d = 0) :
+    b = 2*a ∧ c = 3*a ∧ d = 4*a := by
+  have sumBC : 21*b - 14*c = 0 := by omega
+  have sumAB : 8*a - 25*b + 14*c = 0 := by omega
+  constructor <;> omega
 
-def LatticePoint.sqDist (p q : LatticePoint) : Int :=
-  (p.sub q).dot (p.sub q)
+/-- The side lengths at any scale allowed by the boundary equations. -/
+theorem square_lengths_from_boundaries (length : SquareLabel → Int)
+    (balance : SquareBoundariesBalance length) :
+    2 * length .b = 4 * length .a ∧
+    2 * length .c = 6 * length .a ∧
+    2 * length .d = 8 * length .a ∧
+    2 * length .e = 7 * length .a ∧
+    2 * length .f = 11 * length .a ∧
+    2 * length .g = 9 * length .a ∧
+    2 * length .h = 15 * length .a ∧
+    2 * length .i = 16 * length .a ∧
+    2 * length .j = 17 * length .a ∧
+    2 * length .k = 18 * length .a ∧
+    2 * length .l = 19 * length .a ∧
+    2 * length .m = 24 * length .a ∧
+    2 * length .n = 25 * length .a ∧
+    2 * length .o = 27 * length .a ∧
+    2 * length .p = 29 * length .a ∧
+    2 * length .q = 33 * length .a ∧
+    2 * length .r = 35 * length .a ∧
+    2 * length .s = 37 * length .a ∧
+    2 * length .t = 42 * length .a ∧
+    2 * length .u = 50 * length .a := by
+  have h1 : length .d + length .l = length .o := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[0]) (List.getElem_mem (by decide))
+  have h2 : length .h + length .j + length .f = length .r + length .d := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[1]) (List.getElem_mem (by decide))
+  have h3 : length .c + length .m = length .f + length .l := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[2]) (List.getElem_mem (by decide))
+  have h4 : length .p + length .n + length .g + length .a = length .u + length .h := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[3]) (List.getElem_mem (by decide))
+  have h5 : length .e + length .k = length .a + length .j + length .c := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[4]) (List.getElem_mem (by decide))
+  have h6 : length .i = length .g + length .e := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[5]) (List.getElem_mem (by decide))
+  have h7 : length .t = length .k + length .m := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[6]) (List.getElem_mem (by decide))
+  have h8 : length .b + length .s = length .n + length .i := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[7]) (List.getElem_mem (by decide))
+  have h9 : length .q = length .p + length .b := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[8]) (List.getElem_mem (by decide))
+  have h10 : length .n + length .b = length .p := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[9]) (List.getElem_mem (by decide))
+  have h11 : length .s = length .b + length .q := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[10]) (List.getElem_mem (by decide))
+  have h12 : length .r + length .h = length .u := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[11]) (List.getElem_mem (by decide))
+  have h13 : length .g + length .i = length .n := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[12]) (List.getElem_mem (by decide))
+  have h14 : length .a + length .e = length .g := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[13]) (List.getElem_mem (by decide))
+  have h15 : length .j = length .h + length .a := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[14]) (List.getElem_mem (by decide))
+  have h16 : length .k + length .t = length .e + length .i + length .s := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[15]) (List.getElem_mem (by decide))
+  have h17 : length .f + length .c = length .j := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[16]) (List.getElem_mem (by decide))
+  have h18 : length .o + length .d = length .r := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[17]) (List.getElem_mem (by decide))
+  have h19 : length .m = length .c + length .k := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[18]) (List.getElem_mem (by decide))
+  have h20 : length .l = length .d + length .f := by
+    simpa [SquareBoundary.balances, squareBoundaries, Int.add_assoc] using balance (squareBoundaries[19]) (List.getElem_mem (by decide))
+  have doubledE : 2 * length .e = 4 * length .b - length .a := by grind
+  have doubledF : 2 * length .f = length .a - 2 * length .c + 4 * length .d := by grind
+  have first : length .a - 2 * length .b + 5 * length .c - 3 * length .d = 0 := by grind
+  have second : 3 * length .a + 15 * length .b + length .c - 9 * length .d = 0 := by grind
+  have third : 6 * length .a - 21 * length .b + 4 * length .c + 6 * length .d = 0 := by grind
+  obtain ⟨b, c, d⟩ := square_seed_proportions _ _ _ _ first second third
+  repeat first | constructor | grind
 
-abbrev vertexA : LatticePoint := ⟨6, 0, 0⟩
-abbrev vertexB : LatticePoint := ⟨0, 6, 0⟩
-abbrev vertexC : LatticePoint := ⟨0, 0, 6⟩
-abbrev midpointA : LatticePoint := (vertexB.add vertexC).div 2
-abbrev midpointB : LatticePoint := (vertexC.add vertexA).div 2
-abbrev midpointC : LatticePoint := (vertexA.add vertexB).div 2
-abbrev origin : LatticePoint := ((vertexA.add vertexB).add vertexC).div 3
+/-- The smallest positive integer value of the seed is two. -/
+theorem square_seed_minimum (length : SquareLabel → Int)
+    (balance : SquareBoundariesBalance length) (positive : 0 < length .a) :
+    2 ≤ length .a := by
+  have h := (square_lengths_from_boundaries length balance).2.2.2.1
+  omega
 
-def loci : List LatticePoint :=
-  [vertexA, vertexB, vertexC, midpointA, midpointB, midpointC, origin]
+/-- The enclosing side is the sum of the three top squares. -/
+theorem enclosing_side_from_seed (length : SquareLabel → Int)
+    (balance : SquareBoundariesBalance length) :
+    length .u + length .r + length .o = 56 * length .a := by
+  rcases square_lengths_from_boundaries length balance with ⟨
+    _, _, _, _, _, _, _, _, _, _, _, _, o, _, _, r, _, _, u⟩
+  omega
 
-def unorderedPairs {α : Type} : List α → List (α × α)
-  | [] => []
-  | a :: rest => rest.map (a, ·) ++ unorderedPairs rest
+theorem enclosing_side_minimum (length : SquareLabel → Int)
+    (balance : SquareBoundariesBalance length) (positive : 0 < length .a) :
+    112 ≤ length .u + length .r + length .o := by
+  rw [enclosing_side_from_seed length balance]
+  have minimumSeed := square_seed_minimum length balance positive
+  omega
 
-theorem originating_geometry :
-    vertexA.sqDist vertexB = vertexB.sqDist vertexC ∧
-    vertexB.sqDist vertexC = vertexC.sqDist vertexA ∧
-    loci.length = 7 ∧ loci.Nodup ∧ (unorderedPairs loci).length = 21 ∧
-    vertexA.sub origin = (midpointA.sub origin).scale (-2) ∧
-    vertexB.sub origin = (midpointB.sub origin).scale (-2) ∧
-    vertexC.sub origin = (midpointC.sub origin).scale (-2) ∧
-    (((vertexA.sub origin).add (vertexB.sub origin)).add (vertexC.sub origin)) = ⟨0, 0, 0⟩ := by
-  decide
+/-- The primitive integer sizes, in the order of their derivation. -/
+def squareLength : SquareLabel → Nat :=
+  let a := 2
+  let b := 2 * a
+  let c := 3 * a
+  let d := 4 * a
+  let e := 2 * b - a / 2
+  let f := a / 2 + 2 * d - c
+  let g := e + a
+  let h := f + c - a
+  let i := 2 * e + a
+  let j := f + c
+  let k := f + 2 * c + a - e
+  let l := f + d
+  let m := k + c
+  let n := g + i
+  let o := f + 2 * d
+  let p := n + b
+  let q := p + b
+  let r := f + 3 * d
+  let s := q + b
+  let t := k + m
+  let u := h + r
+  fun
+  | .a => a
+  | .b => b
+  | .c => c
+  | .d => d
+  | .e => e
+  | .f => f
+  | .g => g
+  | .h => h
+  | .i => i
+  | .j => j
+  | .k => k
+  | .l => l
+  | .m => m
+  | .n => n
+  | .o => o
+  | .p => p
+  | .q => q
+  | .r => r
+  | .s => s
+  | .t => t
+  | .u => u
+
+def squareWidth : Nat := squareLength .u + squareLength .r + squareLength .o
+
+theorem square_normalization :
+    squareWidth = 112 ∧
+    squareBoundaries.all (fun edge => decide
+      ((edge.after.map (fun tile => (squareLength tile : Int))).sum =
+        (edge.before.map (fun tile => (squareLength tile : Int))).sum)) =
+      true := by decide
+
+theorem primitive_square_lengths_balance :
+    SquareBoundariesBalance (fun tile => (squareLength tile : Int)) := by
+  intro edge member
+  change (edge.after.map (fun tile => (squareLength tile : Int))).sum =
+    (edge.before.map (fun tile => (squareLength tile : Int))).sum
+  exact of_decide_eq_true (List.all_eq_true.mp square_normalization.2 edge member)
+
+structure SquareTile where
+  label : SquareLabel
+  left : Nat
+  top : Nat
+
+def SquareTile.side (tile : SquareTile) : Nat := squareLength tile.label
+
+/-- Positions of the primitive tiles, measured from the upper left corner. -/
+def squareTiles : List SquareTile :=
+  [⟨.a, 63, 50⟩,
+   ⟨.b, 29, 75⟩,
+   ⟨.c, 82, 46⟩,
+   ⟨.e, 63, 52⟩,
+   ⟨.d, 85, 27⟩,
+   ⟨.g, 54, 50⟩,
+   ⟨.f, 82, 35⟩,
+   ⟨.h, 50, 35⟩,
+   ⟨.i, 54, 59⟩,
+   ⟨.j, 65, 35⟩,
+   ⟨.k, 70, 52⟩,
+   ⟨.l, 93, 27⟩,
+   ⟨.m, 88, 46⟩,
+   ⟨.n, 29, 50⟩,
+   ⟨.o, 85, 0⟩,
+   ⟨.p, 0, 50⟩,
+   ⟨.q, 0, 79⟩,
+   ⟨.r, 50, 0⟩,
+   ⟨.s, 33, 75⟩,
+   ⟨.t, 70, 70⟩,
+   ⟨.u, 0, 0⟩]
+
+private def insertByPosition {α : Type} (position : α → Nat) (item : α) : List α → List α
+  | [] => [item]
+  | first :: rest =>
+    if position item ≤ position first then item :: first :: rest
+    else first :: insertByPosition position item rest
+
+private def sortByPosition {α : Type} (position : α → Nat) (items : List α) : List α :=
+  items.foldr (insertByPosition position) []
+
+private def closesSquareRow (y : Nat) : Bool :=
+  let row := squareTiles.filter (fun tile => tile.top ≤ y && y < tile.top + tile.side)
+  let row := sortByPosition SquareTile.left row
+  let (endX, continuous) := row.foldl
+    (fun (x, ok) tile => (x + tile.side, ok && tile.left == x)) (0, true)
+  continuous && endX == squareWidth
+
+/-- Every row is tiled by consecutive intervals from zero to the enclosing width. -/
+theorem square_tiling_rows :
+    squareTiles.all (fun tile => tile.top + tile.side ≤ squareWidth) = true ∧
+    (squareTiles.map SquareTile.side) = squareSides ∧
+    (List.range squareWidth).all closesSquareRow = true := by
+  decide +kernel
+
+private def SquareBoundary.tilesOnSide (edge : SquareBoundary) (after : Bool) :
+    List SquareLabel :=
+  let edgePosition (tile : SquareTile) := if edge.horizontal then tile.top else tile.left
+  let alongEdge (tile : SquareTile) := if edge.horizontal then tile.left else tile.top
+  let tiles := squareTiles.filter fun tile =>
+    let line := if after then edgePosition tile else edgePosition tile + tile.side
+    line == edge.line && edge.start ≤ alongEdge tile && alongEdge tile + tile.side ≤ edge.stop
+  (sortByPosition alongEdge tiles).map SquareTile.label
+
+theorem square_boundary_positions :
+    squareBoundaries.length = 20 ∧
+    squareBoundaries.all (fun edge =>
+      decide (edge.tilesOnSide true = edge.after ∧ edge.tilesOnSide false = edge.before ∧
+        (edge.after.map squareLength).sum = edge.stop - edge.start ∧
+        (edge.before.map squareLength).sum = edge.stop - edge.start)) = true := by decide +kernel
+
+def boundaryTriples : List AdditiveTriple :=
+  squareBoundaries.filterMap fun edge =>
+    match edge.after, edge.before with
+    | [left, right], [whole] | [whole], [left, right] =>
+      let a := squareLength left
+      let b := squareLength right
+      some ⟨min a b, max a b, squareLength whole⟩
+    | _, _ => none
+
+theorem boundary_triple_counts :
+    boundaryTriples.length = 14 ∧ boundaryTriples.Nodup ∧
+    (additiveTriples.filter (fun triple => !boundaryTriples.contains triple)).length = 42 := by
+  decide +kernel
+
+private def signedPartition : List AdditiveTriple :=
+  let triples := signedRows.filterMap fun (left, middle, right) =>
+    match sortByPosition id [left.natAbs, middle.natAbs, right.natAbs] with
+    | [a, b, c] => some ⟨a, b, c⟩
+    | _ => none
+  sortByPosition AdditiveTriple.a triples
+
+private def boundaryCount (partition : List AdditiveTriple) : Nat :=
+  (partition.filter (fun triple => boundaryTriples.contains triple)).length
+
+theorem signed_partition_maximizes_boundary_triples :
+    (additivePartitions 7 squareSides).contains signedPartition = true ∧
+    boundaryCount signedPartition = 5 ∧
+    (additivePartitions 7 squareSides).all (fun partition => boundaryCount partition ≤ 5) = true :=
+  by decide +kernel
+
+/-- Both diagonals of each square give four right isosceles triangles. -/
+theorem square_subdivision_counts :
+    squareTiles.length * 2 = 42 ∧
+    squareTiles.length * 4 = 84 ∧
+    squareTiles.length * 4 * 2 = 168 := by decide
+
+/-!
+Each square diagonal is counted as one drawn line. It splits into two edges
+at the centre. In the per-component count for 28 rhombi, this gives 56
+drawn diagonals and 112 interior edges. The 112 triangles have 336 edge
+incidences, 224 along interior edges and 112 along component boundaries.
+-/
+
+theorem rhombus_subdivision_counts :
+    (7 + 21) * 2 = 56 ∧ (7 + 21) * 4 = 112 ∧
+      3 * 112 = 2 * 112 + 112 := by decide
+
+/-!
+In the square subdivision, one triangle has a side of the square as its
+hypotenuse. Its circumcentre is that side's midpoint. If the square has
+side length d, the inradius is d(√2 - 1)/2. The centres and radii below
+use doubled coordinates. A pair (a,b) represents a + b√2. Irrationality of
+√2 makes this representation unique for integer coefficients.
+-/
+
+structure SquareCircle where
+  x : Int × Int
+  y : Int × Int
+  radius : Int × Int
+  deriving DecidableEq
+
+def SquareTile.circles (tile : SquareTile) : List SquareCircle :=
+  let left : Int := 2 * tile.left
+  let top : Int := 2 * tile.top
+  let side : Int := tile.side
+  let right := left + 2 * side
+  let bottom := top + 2 * side
+  let middleX := left + side
+  let middleY := top + side
+  let incircleRadius := (-side, side)
+  let circumcircleRadius := (side, 0)
+  [⟨(middleX, 0), (top, 0), circumcircleRadius⟩,
+   ⟨(right, 0), (middleY, 0), circumcircleRadius⟩,
+   ⟨(middleX, 0), (bottom, 0), circumcircleRadius⟩,
+   ⟨(left, 0), (middleY, 0), circumcircleRadius⟩,
+   ⟨(middleX, 0), (top - side, side), incircleRadius⟩,
+   ⟨(right + side, -side), (middleY, 0), incircleRadius⟩,
+   ⟨(middleX, 0), (bottom + side, -side), incircleRadius⟩,
+   ⟨(left - side, side), (middleY, 0), incircleRadius⟩]
+
+theorem square_circles_distinct :
+    let circles := squareTiles.flatMap SquareTile.circles
+    circles.length = 168 ∧ circles.Nodup := by decide +kernel
+
 
 def originatingMeasures : List Int :=
   [origin.sqDist midpointA, origin.sqDist vertexA, vertexA.sqDist midpointA,
@@ -392,7 +1736,7 @@ theorem subdivisions_certificate :
     triangles21.length = 21 ∧ triangles21.Nodup ∧
     triangles21.all LatticeTriangle.equilateral = true ∧
     triangles84.length = 84 ∧ triangles84.Nodup ∧
-    triangles84.all LatticeTriangle.equilateral = true := by decide
+    triangles84.all LatticeTriangle.equilateral = true := by decide +kernel
 
 /-- The edge length in unit lattice steps, for the aligned grid triangles. -/
 private def edgeSteps (t : LatticeTriangle) : Nat :=
@@ -944,6 +2288,30 @@ def reciprocalAnalyticDisplacement (s reflected value reflectedValue : ComplexMe
     ComplexMeasure :=
   (reflected.mul value).sub (s.mul reflectedValue)
 
+/-- The unit series value, represented exactly in the common-denominator algebra. -/
+def ComplexMeasure.unit : ComplexMeasure := ⟨⟨1, 0⟩, ⟨0, 0⟩⟩
+
+private theorem complex_mul_unit (z : ComplexMeasure) : z.mul ComplexMeasure.unit = z := by
+  cases z with
+  | mk re im =>
+    cases re
+    cases im
+    simp [ComplexMeasure.unit, ComplexMeasure.mul, SignedMeasure.mul, SignedMeasure.add,
+      SignedMeasure.sub]
+
+/-- Substituting the two unit series values leaves the difference of the points. -/
+theorem reciprocal_displacement_at_unit_values (s reflected : ComplexMeasure) :
+    reciprocalAnalyticDisplacement s reflected ComplexMeasure.unit ComplexMeasure.unit =
+      reflected.sub s := by
+  rw [reciprocalAnalyticDisplacement, complex_mul_unit, complex_mul_unit]
+
+/-- At the unit values, zero displacement expresses equality of the points. -/
+theorem reciprocal_displacement_at_unit_values_zero (s reflected : ComplexMeasure) :
+    (reciprocalAnalyticDisplacement s reflected ComplexMeasure.unit ComplexMeasure.unit).same
+      ⟨⟨0, 0⟩, ⟨0, 0⟩⟩ ↔ reflected.same s := by
+  rw [reciprocal_displacement_at_unit_values]
+  simp [ComplexMeasure.same, ComplexMeasure.sub, SignedMeasure.same, SignedMeasure.sub, Nat.add_comm]
+
 theorem reciprocal_analytic_displacement_expand
     (s reflected value reflectedValue unit : ComplexMeasure) :
     (reciprocalAnalyticDisplacement s reflected value reflectedValue).same
@@ -1007,6 +2375,340 @@ theorem reciprocal_progression (n : Nat) :
     (Measure.mk (reciprocalComplement n).numerator (reciprocalRatio n).numerator).same
       ⟨1, 2 * (n + 1)⟩ := by
   exact ⟨rfl, rfl, rfl⟩
+
+/-- The integer represented by the two signed components. -/
+def SignedMeasure.toInt (a : SignedMeasure) : Int :=
+  (a.positive : Int) - (a.negative : Int)
+
+private theorem signed_same_iff_toInt (a b : SignedMeasure) :
+    a.same b ↔ a.toInt = b.toInt := by
+  simp only [SignedMeasure.same, SignedMeasure.toInt]
+  omega
+
+private theorem signed_toInt_add (a b : SignedMeasure) :
+    (a.add b).toInt = a.toInt + b.toInt := by
+  simp only [SignedMeasure.toInt, SignedMeasure.add, Int.natCast_add]
+  omega
+
+private theorem signed_toInt_sub (a b : SignedMeasure) :
+    (a.sub b).toInt = a.toInt - b.toInt := by
+  simp only [SignedMeasure.toInt, SignedMeasure.sub, Int.natCast_add]
+  omega
+
+private theorem signed_toInt_mul (a b : SignedMeasure) :
+    (a.mul b).toInt = a.toInt * b.toInt := by
+  simp only [SignedMeasure.toInt, SignedMeasure.mul, Int.natCast_add, Int.natCast_mul]
+  grind
+
+/-- The squared magnitude of the represented complex coordinate. -/
+def ComplexMeasure.normSq (z : ComplexMeasure) : Int :=
+  z.re.toInt ^ 2 + z.im.toInt ^ 2
+
+theorem ComplexMeasure.normSq_mul (a b : ComplexMeasure) :
+    (a.mul b).normSq = a.normSq * b.normSq := by
+  simp only [ComplexMeasure.normSq, ComplexMeasure.mul, signed_toInt_add, signed_toInt_sub,
+    signed_toInt_mul]
+  grind
+
+/-- The numerator and denominator of `x(s) = (s - 1) / s`. -/
+def reciprocal (s : ComplexMeasure) : ComplexMeasure × ComplexMeasure :=
+  (s.sub ComplexMeasure.unit, s)
+
+/-- `x(1 - s) = 1 / x(s)`, with the denominators cleared. -/
+theorem reciprocal_reflection (s : ComplexMeasure) :
+    let x := reciprocal s
+    let reflected := reciprocal (ComplexMeasure.unit.sub s)
+    (reflected.1.mul x.1).same (reflected.2.mul x.2) := by
+  simp only [reciprocal, ComplexMeasure.same, signed_same_iff_toInt, ComplexMeasure.mul,
+    ComplexMeasure.sub, signed_toInt_sub, signed_toInt_add, signed_toInt_mul]
+  constructor <;> grind
+
+/-- The numerator of `1 / (1 - y) - 1 / (1 - x)` is `y - x`. -/
+theorem triangle_step (x y : ComplexMeasure) :
+    ((ComplexMeasure.unit.sub x).sub (ComplexMeasure.unit.sub y)).same (y.sub x) := by
+  simp only [ComplexMeasure.same, signed_same_iff_toInt, ComplexMeasure.sub, signed_toInt_sub]
+  constructor <;> omega
+
+private theorem normSq_eq_of_same {a b : ComplexMeasure} (h : a.same b) :
+    a.normSq = b.normSq := by
+  have hre := (signed_same_iff_toInt _ _).mp h.1
+  have him := (signed_same_iff_toInt _ _).mp h.2
+  simp only [ComplexMeasure.normSq, hre, him]
+
+/-- The squared side length in the reciprocal coordinates. -/
+theorem triangle_side_length_squared (x y : ComplexMeasure) :
+    let previous := ComplexMeasure.unit.sub x
+    let next := ComplexMeasure.unit.sub y
+    ((previous.sub next).normSq : Rat) / ((next.mul previous).normSq : Rat) =
+      ((y.sub x).normSq : Rat) / ((next.normSq * previous.normSq : Int) : Rat) := by
+  dsimp only
+  rw [normSq_eq_of_same (triangle_step x y), ComplexMeasure.normSq_mul]
+
+/-- Two reflections of a triangle about the axis recover the original triangle. -/
+theorem WaveTriangle.reflect_twice (t : WaveTriangle) :
+    (t.reflectedShift 0).reflectedShift 0 = t := by
+  cases t
+  simp [WaveTriangle.reflectedShift]
+
+
+/-- The height numerator is the sum of the first `n` side numerators. -/
+theorem SevenTrianglePath.crossing_height_sum (p : SevenTrianglePath) (n : Nat) :
+    p.heightNumerator n = ((List.range n).map p.sideNumerator).sum := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp [SevenTrianglePath.heightNumerator, List.range_succ, List.sum_append, ih]
+
+def ComplexMeasure.ofNat (n : Nat) : ComplexMeasure := ⟨⟨n, 0⟩, ⟨0, 0⟩⟩
+
+def ComplexMeasure.conj (s : ComplexMeasure) : ComplexMeasure := ⟨s.re, s.im.neg⟩
+
+/-- The reflection `1 - s̅` in coordinates with common denominator `width`. -/
+def ComplexMeasure.reflect (s : ComplexMeasure) (width : Nat) : ComplexMeasure :=
+  (ComplexMeasure.ofNat width).sub s.conj
+
+private theorem signed_toInt_neg (a : SignedMeasure) : a.neg.toInt = -a.toInt := by
+  simp only [SignedMeasure.toInt, SignedMeasure.neg]
+  omega
+
+theorem ComplexMeasure.reflect_coordinates (s : ComplexMeasure) (width : Nat) :
+    (s.reflect width).re.toInt = (width : Int) - s.re.toInt ∧
+      (s.reflect width).im.toInt = s.im.toInt := by
+  simp only [ComplexMeasure.reflect, ComplexMeasure.sub, ComplexMeasure.conj, ComplexMeasure.ofNat,
+    signed_toInt_sub, signed_toInt_neg]
+  simp [SignedMeasure.toInt]
+
+theorem ComplexMeasure.reflect_twice (s : ComplexMeasure) (width : Nat) :
+    ((s.reflect width).reflect width).same s := by
+  have ⟨hre, him⟩ := s.reflect_coordinates width
+  have ⟨hre₂, him₂⟩ := (s.reflect width).reflect_coordinates width
+  simp only [ComplexMeasure.same, signed_same_iff_toInt, hre, him, hre₂, him₂, and_true]
+  omega
+
+/-- The fixed-point equation is `2 Re(s) = 1` in the normalized coordinates. -/
+theorem ComplexMeasure.reflect_eq_iff (s : ComplexMeasure) (width : Nat) :
+    (s.reflect width).same s ↔ 2 * s.re.toInt = (width : Int) := by
+  have ⟨hre, him⟩ := s.reflect_coordinates width
+  simp only [ComplexMeasure.same, signed_same_iff_toInt, hre, him, and_true]
+  omega
+
+theorem ComplexMeasure.conjugate_sum_eq_iff (s : ComplexMeasure) (width : Nat) :
+    (s.add s.conj).same (ComplexMeasure.ofNat width) ↔
+      2 * s.re.toInt = (width : Int) := by
+  simp only [ComplexMeasure.same, signed_same_iff_toInt, ComplexMeasure.add, ComplexMeasure.conj,
+    signed_toInt_add, signed_toInt_neg, ComplexMeasure.ofNat]
+  simp [SignedMeasure.toInt]
+  omega
+
+/-- The cleared-denominator form of `|s|² - |1 - s|² = 2 Re(s) - 1`. -/
+theorem ComplexMeasure.squared_distance_difference (s : ComplexMeasure) (width : Nat) :
+    s.normSq - ((ComplexMeasure.ofNat width).sub s).normSq =
+      (width : Int) * (2 * s.re.toInt - (width : Int)) := by
+  simp only [ComplexMeasure.normSq, ComplexMeasure.sub, ComplexMeasure.ofNat, signed_toInt_sub]
+  simp [SignedMeasure.toInt]
+  grind
+
+theorem ComplexMeasure.equal_squared_distances_iff (s : ComplexMeasure) {width : Nat}
+    (positive : 0 < width) :
+    s.normSq = ((ComplexMeasure.ofNat width).sub s).normSq ↔
+      2 * s.re.toInt = (width : Int) := by
+  rw [← Int.sub_eq_zero, s.squared_distance_difference, Int.mul_eq_zero]
+  simp [Nat.ne_of_gt positive, Int.sub_eq_zero]
+
+/-- At the two unit series values, displacement vanishes precisely at the midpoint. -/
+theorem unit_displacement_eq_zero_iff (s : ComplexMeasure) (width : Nat) :
+    (reciprocalAnalyticDisplacement s (s.reflect width) ComplexMeasure.unit ComplexMeasure.unit).same
+      (ComplexMeasure.ofNat 0) ↔ 2 * s.re.toInt = (width : Int) := by
+  rw [ComplexMeasure.ofNat, reciprocal_displacement_at_unit_values_zero, s.reflect_eq_iff]
+
+section ExactEquations
+
+variable {K : Type u} [Lean.Grind.Field K]
+
+/-- The alternating zeta identity gives the unit series value at a zero. -/
+theorem series_one_at_zeta_zero (series zeta factor : K)
+    (identity : 1 - series = factor * zeta) (zero : zeta = 0) : series = 1 := by
+  grind
+
+/-- In the critical strip, the nonzero factor also gives the reverse implication. -/
+theorem zeta_zero_iff_series_one (series zeta factor : K)
+    (identity : 1 - series = factor * zeta) (nonzero : factor ≠ 0) :
+    zeta = 0 ↔ series = 1 := by
+  constructor
+  · exact series_one_at_zeta_zero series zeta factor identity
+  · intro unit
+    have product : factor * zeta = 0 := by grind
+    grind
+
+/-- The functional equation reflects a zero across the critical line. -/
+theorem reflected_zeta_zero (zeta conjugate : K → K) (s multiplier : K)
+    (functionalEquation : zeta (1 - conjugate s) = multiplier * conjugate (zeta s))
+    (conjugateZero : conjugate 0 = 0) (zero : zeta s = 0) :
+    zeta (1 - conjugate s) = 0 := by
+  rw [functionalEquation, zero, conjugateZero]
+  grind
+
+/-- Apply the alternating identity at a zero and its reflected zero. -/
+theorem displacement_at_zeta_zero (E zeta factor : K → K) (s reflected : K)
+    (identity : 1 - E s = factor s * zeta s)
+    (reflectedIdentity : 1 - E reflected = factor reflected * zeta reflected)
+    (zero : zeta s = 0) (reflectedZero : zeta reflected = 0) :
+    reflected * E s - s * E reflected = reflected - s := by
+  rw [series_one_at_zeta_zero _ _ _ identity zero,
+    series_one_at_zeta_zero _ _ _ reflectedIdentity reflectedZero]
+  grind
+
+/-- Subtract the two opposing displacements. -/
+theorem opposing_displacements_subtract (F : K) : F - (-F) = 2 * F := by
+  calc
+    F - (-F) = F + F := by grind
+    _ = 2 * F := by grind
+
+/-- Equality of the opposing displacements and vanishing are equivalent. -/
+theorem opposing_displacements_eq_iff_zero [Lean.Grind.IsCharP K 0] (F : K) : F = -F ↔ F = 0 := by
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  constructor
+  · intro equal
+    have difference : F - (-F) = 0 := by grind
+    have doubled : 2 * F = 0 := (opposing_displacements_subtract F).symm.trans difference
+    exact (Lean.Grind.Field.of_mul_eq_zero doubled).resolve_left two_ne_zero
+  · intro zero
+    grind
+
+/-- The two oriented coordinate deviations agree at exactly one half. -/
+theorem opposing_deviations_eq_iff_half [Lean.Grind.IsCharP K 0] (x : K) :
+    2 * x - 1 = 1 - 2 * x ↔ x = 1 / 2 := by
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  rw [Lean.Grind.Field.div_eq_mul_inv]
+  constructor
+  · intro equal
+    have doubled : 2 * x = 1 := by grind
+    calc
+      x = (2 * (2 : K)⁻¹) * x := by rw [inverse, Lean.Grind.Semiring.one_mul]
+      _ = (2 * x) * (2 : K)⁻¹ := by grind
+      _ = 1 * (2 : K)⁻¹ := by rw [doubled]
+  · intro half
+    rw [half]
+    grind
+
+section CrossingDisplacements
+
+/-- The cross-multiplied displacement of an ordered reflected pair. -/
+def seriesDisplacement (E : K → K) (s reflected : K) : K :=
+  reflected * E s - s * E reflected
+
+theorem series_displacement_swaps (E : K → K) (s reflected : K) :
+    seriesDisplacement E reflected s = -seriesDisplacement E s reflected := by
+  simp only [seriesDisplacement]
+  grind
+
+/-- The reflected point has the opposite displacement. -/
+theorem series_displacement_at_reflection (E reflect : K → K) (s : K)
+    (twice : reflect (reflect s) = s) :
+    seriesDisplacement E (reflect s) (reflect (reflect s)) =
+      -seriesDisplacement E s (reflect s) := by
+  rw [twice]
+  exact series_displacement_swaps E s (reflect s)
+
+/-- Swapping the wave positions preserves their midpoint and gives equal opposing displacements there. -/
+theorem opposing_displacements_at_midpoint (E : K → K) (x it : K) :
+    let left := x + it
+    let right := 1 - x + it
+    let midpoint := (left + right) / 2
+    let reflected := (right + left) / 2
+    seriesDisplacement E midpoint reflected = -seriesDisplacement E midpoint reflected := by
+  dsimp only
+  have swapped : (1 - x + it + (x + it)) / 2 = (x + it + (1 - x + it)) / 2 := by
+    rw [Lean.Grind.Semiring.add_comm (1 - x + it) (x + it)]
+  rw [swapped]
+  exact series_displacement_swaps E _ _
+
+variable [Lean.Grind.IsCharP K 0]
+
+/-- The horizontal coordinate one half is calculated from the two wave positions. -/
+theorem reciprocal_midpoint_coordinate (x it : K) :
+    (x + it + (1 - x + it)) / 2 = 1 / 2 + it := by
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  simp only [Lean.Grind.Field.div_eq_mul_inv]
+  grind
+
+attribute [local instance] Lean.Grind.Semiring.natCast
+
+/-- The midpoint calculation applies at each exact height of the seven-triangle path. -/
+theorem SevenTrianglePath.crossing_displacements_equal
+    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
+    let height := p.crossingHeight n
+    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+    let s := 1 / 2 + it
+    let reflected := 1 - (1 / 2 - it)
+    seriesDisplacement E s reflected = -seriesDisplacement E s reflected := by
+  let height := p.crossingHeight n
+  let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+  have two_ne_zero : (2 : K) ≠ 0 := by grind
+  have inverse : (2 : K) * (2 : K)⁻¹ = 1 := Lean.Grind.Field.mul_inv_cancel two_ne_zero
+  have reflected : 1 - (1 / 2 - it) = 1 / 2 + it := by
+    simp only [Lean.Grind.Field.div_eq_mul_inv]
+    grind
+  change seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it)) =
+    -seriesDisplacement E (1 / 2 + it) (1 - (1 / 2 - it))
+  rw [reflected, ← reciprocal_midpoint_coordinate (0 : K) it]
+  have equal := opposing_displacements_at_midpoint E (0 : K) it
+  dsimp only at equal
+  rw [Lean.Grind.Semiring.add_comm (1 - 0 + it) (0 + it)] at equal
+  exact equal
+
+/-- Cancellation follows from the equality of the two constructed displacements. -/
+theorem SevenTrianglePath.crossing_displacement_zero
+    (p : SevenTrianglePath) (n : Nat) (E : K → K) (imaginary : K) :
+    let height := p.crossingHeight n
+    let it := imaginary * ((height.numerator : K) / (height.denominator : K))
+    let s := 1 / 2 + it
+    let reflected := 1 - (1 / 2 - it)
+    seriesDisplacement E s reflected = 0 :=
+  (opposing_displacements_eq_iff_zero _).mp (p.crossing_displacements_equal n E imaginary)
+
+end CrossingDisplacements
+
+/-- Substitute the exact reflection of the point in the cross-multiplied expression. -/
+theorem zero_displacement_iff_contact (E zeta factor conjugate : K → K) (s : K)
+    (identity : 1 - E s = factor s * zeta s)
+    (reflectedIdentity :
+      1 - E (1 - conjugate s) = factor (1 - conjugate s) * zeta (1 - conjugate s))
+    (zero : zeta s = 0) (reflectedZero : zeta (1 - conjugate s) = 0) :
+    (1 - conjugate s) * E s - s * E (1 - conjugate s) = 0 ↔ s + conjugate s = 1 := by
+  rw [displacement_at_zeta_zero E zeta factor s (1 - conjugate s) identity
+    reflectedIdentity zero reflectedZero]
+  grind
+
+/-- Apply cancellation before obtaining the reflected contact equation. -/
+theorem opposing_displacements_eq_iff_contact [Lean.Grind.IsCharP K 0]
+    (E zeta factor conjugate : K → K) (s : K)
+    (identity : 1 - E s = factor s * zeta s)
+    (reflectedIdentity :
+      1 - E (1 - conjugate s) = factor (1 - conjugate s) * zeta (1 - conjugate s))
+    (zero : zeta s = 0) (reflectedZero : zeta (1 - conjugate s) = 0) :
+    let F := (1 - conjugate s) * E s - s * E (1 - conjugate s)
+    (F = -F) ↔ s + conjugate s = 1 :=
+  (opposing_displacements_eq_iff_zero _).trans
+    (zero_displacement_iff_contact E zeta factor conjugate s identity reflectedIdentity zero
+      reflectedZero)
+
+
+end ExactEquations
+
+/-- The two squared bounds from the paired series exclude small heights. -/
+theorem zero_height_bound {R : Type u} [Lean.Grind.Field R] [LE R] [LT R]
+    [Std.LawfulOrderLT R] [Std.IsLinearOrder R] [Lean.Grind.OrderedRing R]
+    (x t : R)
+    (atPoint : (2 * x)^2 < x^2 + t^2)
+    (atReflection : (2 * (1 - x))^2 < (1 - x)^2 + t^2) :
+    (3 : R) < 4 * t^2 := by
+  have nonneg : 0 ≤ (2 * x - 1)^2 := Lean.Grind.OrderedRing.sq_nonneg
+  grind
+
+
 
 section ReciprocalSeriesStatement
 
@@ -1287,6 +2989,1171 @@ theorem reciprocal_riemann_hypothesis_iff_zeta_zero_contact :
 end ReciprocalSeriesStatement
 
 end ReciprocalEquilateralGeometry
+
+/-
+Submitted revision to the cross-multiplied calculation
+
+At their common reciprocal contact, the opposing deviations are equal:
+(F)=((1 - 2 * s.re))=((2 * s.re - 1)=(-F))
+The equations cancel each other giving:
+F = −F
+1 − 2x(t) = 2x(t) − 1
+2F = 0
+F = 0
+2 = 4x(t)
+x(t) = 1/2
+
+Submitted forward and reverse outline
+
+Here are the exact steps from your submission organized cleanly in both directions.
+Forward Derivation
+1. Analytic Equation
+2. Geometric Equation
+Reverse Derivation
+1. Reverse of Geometric Equation
+2. Reverse of Analytic Equation
+Combined Forward Sequence
+1. Common Contact and Cross-Multiplied Vanishing
+At the common contact, s = 1 - \overline{s}. Substituting this directly into the cross-multiplied expression yields:
+
+
+At an analytic zero occupying that contact, where E(s) = E(1 - \overline{s}) = 1, this reduces to:
+
+2. Equality of Opposing Deviations
+Using the repeating-wave form for the conjugate deviations:
+
+
+Substituting back gives both opposing deviations vanishing individually:
+
+3. Reciprocal Wave Coordinates and Vertical Form
+Expressing the wave vertically as s = x(t) + it with \boxed{x(t) = \operatorname{Re}(s)}, the opposing reciprocal deviations are:
+
+
+At their common contact, equating the two opposing deviations gives:
+
+
+Substituting x(t) = \operatorname{Re}(s) back into both deviations, both vanish individually:
+
+
+yielding \boxed{x(t) = \operatorname{Re}(s) = \frac{1}{2}} at every reciprocal wave contact.
+Combined Reverse Sequence
+3. Reverse of Reciprocal Wave Coordinates and Vertical Form
+Starting from the contact lock \boxed{x(t) = \operatorname{Re}(s) = \frac{1}{2}} at every reciprocal wave contact, both opposing deviations vanish individually:
+
+
+Since 4x(t) = 2 follows from x(t) = \frac{1}{2}, we rewrite the equality of the two opposing deviations:
+
+
+where the two opposing reciprocal deviations are (1 - x(t)) - x(t) and x(t) - (1 - x(t)), corresponding to the vertical wave expression \boxed{x(t) = \operatorname{Re}(s)} with s = x(t) + it.
+2. Reverse of Equality of Opposing Deviations
+Starting with both opposing deviations vanishing individually:
+
+
+which gives \boxed{s = \overline{s}} and therefore:
+
+1. Reverse of Common Contact and Cross-Multiplied Vanishing
+Starting from \boxed{\operatorname{Re}(s) = \frac{1}{2}}, we have:
+
+
+At an analytic zero where E(s) = E(1 - \overline{s}) = 1, this gives the vanishing of the cross-multiplied expression:
+
+
+obtained by substituting the common contact relation s = 1 - \overline{s}.
+
+Expanded forward and reverse equations supplied in the conversation
+
+Here are the missing equations in both directions. Write s^\ast=1-\overline{s} for the reflected point and F(s)=s^\ast E(s)-sE(s^\ast).
+
+Forward derivation
+
+The analytic equation in the open critical strip is
+1-E(s)=\bigl(1-2^{1-s}\bigr)\zeta(s).
+Since \lvert 2^{1-s}\rvert=2^{1-\operatorname{Re}(s)}>1 there, the factor is nonzero. Thus \zeta(s)=0 gives E(s)=1. Applying the same equation at the reflected zero gives E(s^\ast)=1, so
+F(s)=s^\ast-s=1-2\operatorname{Re}(s).
+
+Now write s=x(t)+it. Then s^\ast=1-x(t)+it, and the opposing deviations are
+s-s^\ast=2x(t)-1,\qquad s^\ast-s=1-2x(t).
+At common contact the points coincide. Equating the opposing deviations gives
+\[
+2x(t)-1=1-2x(t)
+\quad\Longrightarrow\quad
+x(t)=\operatorname{Re}(s)=\tfrac12.
+\]
+Both deviations vanish. Direct substitution into the cross-multiplied expression gives F(s)=s[E(s)-E(s)]=0.
+
+Reverse derivation
+
+Start with \(x(t)=\operatorname{Re}(s)=\tfrac12\). Then
+\[
+s=\tfrac12+it,\qquad
+1-\overline{s}=1-(\tfrac12-it)=\tfrac12+it=s.
+\]
+So the reverse line should read s=1-\overline{s}. With ordinary conjugation, s=\overline{s} would instead force t=0.
+
+Both opposing deviations are therefore zero and F(s)=0. To reverse the analytic equation, use the unit series value:
+E(s)=1
+\quad\Longrightarrow\quad
+0=\bigl(1-2^{1-s}\bigr)\zeta(s)
+\quad\Longrightarrow\quad
+\zeta(s)=0.
+
+Together, the two directions give \(F(s)=0\iff s=s^\ast\iff\operatorname{Re}(s)=\tfrac12\) on the analytic zero set. In the reverse direction, E(s)=1 is the input that establishes the zero.
+-/
+
+/-
+Revised manuscript
+
+RIEMANN proof
+Forward and reverse reciprocal geometric derivation
+Jake McDonough
+Institute for Higher Thinking
+Originating geometry
+Three equidistant points establish the originating equilateral triangle.
+AB² = BC² = CA²
+The common center follows directly:
+O = (A + B + C)/3
+The three opposing midpoints are
+Mₐ = (B + C)/2
+Mᵦ = (C + A)/2
+M꜀ = (A + B)/2
+The originating triangle establishes seven loci:
+A, B, C, Mₐ, Mᵦ, M꜀, O
+These seven loci establish 21 pairwise relationships:
+7(7 − 1)/2 = 21
+The displacement of the first vertex from the common center is
+A − O = A − (A + B + C)/3
+= (2A − B − C)/3
+The opposing midpoint displacement is
+Mₐ − O = (B + C)/2 − (A + B + C)/3
+= (B + C − 2A)/6
+Multiplying by negative two,
+−2(Mₐ − O) = (2A − B − C)/3
+Consequently,
+A − O = −2(Mₐ − O)
+The remaining originating vertices establish the identical relationship:
+B − O = −2(Mᵦ − O)
+C − O = −2(M꜀ − O)
+The reciprocal relationship originates directly from the equilateral triangle.
+Inner and outer circular proportions
+The originating vertex displacements are
+a = A − O
+b = B − O
+c = C − O
+Their collective displacement is
+a + b + c = A + B + C − 3O
+Substitute the originating center:
+a + b + c = A + B + C − (A + B + C)
+a + b + c = 0
+The equilateral relationship establishes
+|a|² = |b|² = |c|² = D
+The opposing midpoint displacements are
+−a/2, −b/2, −c/2
+Their squared measures are
+|−a/2|² = D/4
+|−b/2|² = D/4
+|−c/2|² = D/4
+The inner and outer squared circular proportions are
+D/4 : D = 1 : 4
+Their linear proportion is
+1 : 2
+The vertex-to-opposing-midpoint displacement is
+A − Mₐ = a − (−a/2)
+= 3a/2
+Its squared measure is
+|A − Mₐ|² = 9D/4
+The originating displacement closure gives
+a + b = −c
+Squaring,
+|a + b|² = |c|²
+2D + 2a·b = D
+2a·b = −D
+The vertex-to-vertex squared measure is
+|A − B|² = |a − b|²
+= |a|² + |b|² − 2a·b
+= D + D + D
+= 3D
+The four selected originating squared proportions are
+D/4 : D : 9D/4 : 3D
+Dividing through by D/4,
+1 : 4 : 9 : 12
+The opposing reciprocal sums are
+1 + 12 = 13
+4 + 9 = 13
+The collective measure is
+1 + 4 + 9 + 12 = 26
+Consequently,
+13/26 = 1/2.
+The originating measure of 112
+The sevenfold enumeration establishes
+7 × 8 = 56
+7 × 8 × 2 = 112
+7 × 8 × 3 = 168
+Consequently,
+56 : 112 : 168 = 1 : 2 : 3
+The originating reciprocal proportion is
+56/112 = 1/2
+The original 21 square components establish seven signed relationships:
+15 + 35 − 50 = 0
+42 − 25 − 17 = 0
+−33 + 37 − 4 = 0
+−2 − 27 + 29 = 0
+−24 + 6 + 18 = 0
+11 − 19 + 8 = 0
+−9 − 7 + 16 = 0
+Their respective squared measures are
+15² + 35² + 50² = 3950
+42² + 25² + 17² = 2678
+33² + 37² + 4² = 2474
+2² + 27² + 29² = 1574
+24² + 6² + 18² = 936
+11² + 19² + 8² = 546
+9² + 7² + 16² = 386
+Their collective squared measure is
+3950 + 2678 + 2474 + 1574 + 936 + 546 + 386 = 12544
+12544 = 112²
+The originating component count is
+7 × 3 = 21
+The four triangular subdivisions of each original square establish
+21 × 4 = 84
+The two circular relationships of each equilateral representation establish
+84 × 2 = 168
+The originating folding construction proceeds through
+84 → 21 → 7 → 1
+The reciprocal equilibrium remains
+13 : 26 = 56 : 112 = 1 : 2.
+Three-turn closure and indefinite continuation
+The originating equilateral triangle completes its rotational cycle through three equal turns:
+120° + 120° + 120° = 360°
+The successive vertex positions are
+a → b → c → a
+The corresponding rotational relationships are
+Ra = b
+R²a = c
+R³a = a
+The originating displacement closure becomes
+a + Ra + R²a = 0
+For every successive completed rotational cycle,
+R³ⁿa + R³ⁿ⁺¹a + R³ⁿ⁺²a
+= R³ⁿ(a + Ra + R²a)
+= R³ⁿ(0)
+= 0
+The rotational operation preserves
+R³ⁿ = I
+The inner circular displacement preserves the identical closure:
+−R³ⁿa/2 − R³ⁿ⁺¹a/2 − R³ⁿ⁺²a/2
+= −R³ⁿ(a + Ra + R²a)/2
+= 0
+The originating inward and outward geometric operations are reciprocal:
+(−1/2)(−2) = 1
+The originating proportions remain invariant throughout successive rotation and scaling.
+Opposing equilateral triangles
+The opposing triangular construction begins with the side established by B and C.
+Their common midpoint is
+M = (B + C)/2
+The originating displacements are
+e = (C − B)/2
+w = A − M
+The three equal separations give
+|w + e|² = |w − e|² = 4|e|²
+Expanding the first equality,
+|w|² + 2w·e + |e|² = |w|² − 2w·e + |e|²
+Cancel the common measures:
+4w·e = 0
+w·e = 0
+Substitute into the remaining squared relationship:
+|w|² + |e|² = 4|e|²
+|w|² = 3|e|²
+The opposing vertex emerges through the reciprocal displacement:
+A′ = M − w
+The respective centers are
+O = M + w/3
+O′ = M − w/3
+The outer circular squared measures are
+|A − O|² = 4|w|²/9
+= 4|e|²/3
+|A′ − O′|² = 4|w|²/9
+= 4|e|²/3
+The inner circular squared measures are
+|M − O|² = |e|²/3
+|M − O′|² = |e|²/3
+The originating proportion remains
+1 : 4.
+The reciprocal wave
+The seven-triangle construction produces the successive opposing wave stages.
+The wave is oriented vertically between the transverse coordinates zero and unity.
+The originating wave occupies
+P(t) = (x(t), t)
+Its opposing reciprocal representation occupies
+P′(t) = (1 − x(t), t)
+The collective transverse measure is
+x(t) + (1 − x(t)) = 1
+The first signed deviation is
+x(t) − (1 − x(t))
+= 2x(t) − 1
+The opposing signed deviation is
+(1 − x(t)) − x(t)
+= 1 − 2x(t)
+The two representations carry opposite orientations of the same transverse displacement.
+Equality of the opposing deviations
+Using the originating repeating-wave notation, the common-contact relationship is
+s + (−s̅) = (−s) + s̅
+Collect the opposing terms:
+s − s̅ = −s + s̅
+s + s = s̅ + s̅
+2s = 2s̅
+s = s̅
+Substitute into both opposing deviations:
+s − s̅ = 0
+−s + s̅ = 0
+Both representations occupy one common location.
+Express the identical relationship through the transverse wave coordinates:
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+Expand:
+x(t) − 1 + x(t) = 1 − x(t) − x(t)
+2x(t) − 1 = 1 − 2x(t)
+Collect the opposing terms:
+2x(t) + 2x(t) = 1 + 1
+4x(t) = 2
+x(t) = 1/2
+Substitute into the originating deviations:
+2(1/2) − 1 = 0
+1 − 2(1/2) = 0
+Consequently,
+2x(t) − 1 = 1 − 2x(t) = 0
+Dividing the originating deviations by two gives
+x(t) − 1/2 = 1/2 − x(t) = 0
+Zero is the displacement.
+One-half is the location.
+Exact intersection of the opposing circular outlines
+A point in the originating triangular plane is expressed through the established displacements:
+P = M + ue + vw
+The first outer circular equation is
+|P − O|² = 4|e|²/3
+Substitute the originating center:
+|ue + (v − 1/3)w|² = 4|e|²/3
+The established equilateral relationships give
+u² + 3(v − 1/3)² = 4/3
+Expand:
+u² + 3v² − 2v + 1/3 = 4/3
+u² + 3v² − 2v = 1
+The opposing outer circular equation gives
+u² + 3(v + 1/3)² = 4/3
+u² + 3v² + 2v = 1
+Subtract the first equation from the second:
+4v = 0
+v = 0
+Substitution gives
+u² = 1
+u = −1 or u = 1
+The common points are
+P = M − e = B
+P = M + e = C
+The collective squared deviation is
+(u² + 3v² − 2v − 1)² + (u² + 3v² + 2v − 1)²
+Expanding and collecting,
+2(u² + 3v² − 1)² + 8v²
+At the common points,
+u² = 1
+v = 0
+Substitution gives
+2(1 − 1)² + 8(0)² = 0
+Both circular deviations vanish individually.
+The zero displacement establishes the common intersection of the opposing circular outlines.
+Vertical complex representation
+The originating wave point occupies
+s = x(t) + it
+Consequently,
+x(t) = Re(s)
+Its opposing reciprocal point occupies
+1 − x(t) + it
+Using ordinary complex conjugation for the complex-coordinate representation,
+s̅ = x(t) − it
+The opposing point becomes
+1 − s̅ = 1 − x(t) + it
+The first opposing deviation is
+s − (1 − s̅)
+= s − 1 + s̅
+= x(t) + it − 1 + x(t) − it
+= 2x(t) − 1
+Consequently,
+s − (1 − s̅) = 2Re(s) − 1
+The opposing deviation is
+(1 − s̅) − s
+= 1 − s̅ − s
+= 1 − x(t) + it − x(t) − it
+= 1 − 2x(t)
+Consequently,
+(1 − s̅) − s = 1 − 2Re(s)
+The common-contact equality becomes
+2Re(s) − 1 = 1 − 2Re(s)
+4Re(s) = 2
+Re(s) = 1/2
+Both opposing deviations vanish:
+2Re(s) − 1 = 1 − 2Re(s) = 0
+Their normalized displacement is
+Re(s) − 1/2 = 1/2 − Re(s) = 0
+The geometric coordinate and complex coordinate are identical:
+x(t) = Re(s) = 1/2
+The common reciprocal point occupies
+s = 1/2 + it.
+Independent squared geometric calculation
+The squared separation from originating zero is
+|s|² = ss̅
+The squared separation from originating unity is
+|1 − s|² = (1 − s)(1 − s̅)
+Their difference is
+|s|² − |1 − s|²
+= ss̅ − (1 − s)(1 − s̅)
+Expand the reciprocal product:
+= ss̅ − (1 − s − s̅ + ss̅)
+Distribute the negative orientation:
+= ss̅ − 1 + s + s̅ − ss̅
+Cancel the identical squared measures:
+= s + s̅ − 1
+= 2Re(s) − 1
+Consequently,
+|s|² − |1 − s|² = 2Re(s) − 1
+Reverse the orientation:
+|1 − s|² − |s|² = 1 − 2Re(s)
+The equality of the opposing squared deviations gives
+|s|² − |1 − s|² = |1 − s|² − |s|²
+2|s|² = 2|1 − s|²
+|s|² = |1 − s|²
+Consequently,
+|s|² − |1 − s|² = 0
+Substitute the established complex-coordinate relationship:
+2Re(s) − 1 = 0
+Re(s) − 1/2 = 0
+Re(s) = 1/2
+The squared geometric calculation establishes the identical common-contact coordinate.
+Complete forward deduction
+Begin with the originating common reciprocal contact:
+P(t) = P′(t)
+(x(t), t) = (1 − x(t), t)
+x(t) = 1 − x(t)
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+2x(t) − 1 = 1 − 2x(t)
+4x(t) = 2
+x(t) = 1/2
+Consequently,
+x(t) − 1/2 = 0
+Substitute the vertical complex representation:
+x(t) = Re(s)
+Re(s) − 1/2 = 0
+Re(s) = 1/2
+2Re(s) = 1
+s + s̅ = 1
+s + s̅ − 1 = 0
+ss(18)(1-3) = 0
+s 2 |1s|2 = 0
+s = 1 − s̅
+s = 1/2 + it
+The originating common geometric point and its reciprocal complex representation occupy the identical location.
+Complete reverse deduction
+Begin with the established complex coordinate:
+Re(s) = 1/2
+Re(s) − 1/2 = 0
+2Re(s) − 1 = 0
+s + s̅ − 1 = 0
+ss̅ − (1 − s)(1 − s̅) = 0
+|s|² − |1 − s|² = 0
+|s|² = |1 − s|²
+s = 1 − s̅
+Restore the originating wave coordinate:
+s = x(t) + it
+x(t) + it = 1 − x(t) + it
+x(t) = 1 − x(t)
+x(t) − (1 − x(t)) = 0
+(1 − x(t)) − x(t) = 0
+2x(t) − 1 = 1 − 2x(t) = 0
+x(t) − 1/2 = 0
+x(t) = 1/2
+(x(t), t) = (1 − x(t), t)
+P(t) = P′(t)
+The reverse calculation returns directly to the originating common reciprocal contact.
+The Riemann analytic equation
+For Re(s) > 0, the originating reciprocal progression is
+1, 2/3, 1, 4/5, 1, 6/7, 1, 8/9, …
+The complementary relationship is
+2n/(2n + 1) + 1/(2n + 1) = 1
+Its inverse relationship gives
+[1/(2n + 1)]/[2n/(2n + 1)] = 1/(2n)
+The corresponding reciprocal series is
+E(s) = ∑ₙ₌₁^∞ [1 − (2n/(2n + 1))ˢ]/(2n)ˢ
+Expand the reciprocal expression:
+E(s) = ∑ₙ₌₁^∞ [(2n)⁻ˢ − (2n)⁻ˢ(2n/(2n + 1))ˢ]
+The second term simplifies:
+(2n)⁻ˢ(2n/(2n + 1))ˢ
+= (2n)⁻ˢ(2n)ˢ(2n + 1)⁻ˢ
+= (2n + 1)⁻ˢ
+Consequently,
+E(s) = ∑ₙ₌₁^∞ [(2n)⁻ˢ − (2n + 1)⁻ˢ]
+Subtract from unity:
+1 − E(s) = 1 − 2⁻ˢ + 3⁻ˢ − 4⁻ˢ + …
+The alternating zeta identity is
+1 − E(s) = (1 − 2¹⁻ˢ)ζ(s)
+Throughout the open critical strip (0 < Re(s) < 1),
+1 − 2¹⁻ˢ ≠ 0
+At a nontrivial analytic zero,
+ζ(s) = 0
+(1 − 2¹⁻ˢ)ζ(s) = 0
+1 − E(s) = 0
+E(s) − 1 = 0
+E(s) = 1
+The reflected analytic zero gives
+ζ(1 − s̅) = 0
+Applying the same analytic identity,
+1 − E(1 − s̅) = 0
+E(1 − s̅) − 1 = 0
+E(1 − s̅) = 1
+The opposing analytic deviations vanish individually:
+E(s) − 1 = E(1 − s̅) − 1 = 0.
+Reciprocal analytic and geometric displacement
+The exact cross-multiplied expression is
+F = (1 − s̅)E(s) − sE(1 − s̅)
+Expand through the originating unit relationship:
+(1 − s̅)[E(s) − 1 + 1] − s[E(1 − s̅) − 1 + 1]
+Distribute:
+(1 − s̅)[E(s) − 1] − s[E(1 − s̅) − 1] + 1 − s̅ − s
+At the analytic zeros,
+E(s) − 1 = E(1 − s̅) − 1 = 0
+Substitute:
+(1 − s̅)(0) − s(0) + 1 − s̅ − s
+= 1 − s̅ − s
+= 1 − 2Re(s)
+Consequently,
+(1 − s̅)E(s) − sE(1 − s̅) = 1 − 2Re(s)
+The opposite orientation gives
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2Re(s) − 1
+Substitute the originating geometric coordinate:
+x(t) = Re(s)
+The two opposing orientations become:
+F = (1 − s̅)E(s) − sE(1 − s̅) = 1 − 2x(t)
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2x(t) − 1
+At their common reciprocal contact, the opposing deviations are equal:
+F = −F
+F − (−F) = 0
+F + F = 0
+2F = 0
+F = 0
+1 − 2x(t) = 2x(t) − 1
+2 = 4x(t)
+x(t) = 1/2
+Both cross-multiplied deviations vanish:
+1 − 2(1/2) = 0
+2(1/2) − 1 = 0
+Consequently,
+1 − 2x(t) = 2x(t) − 1 = 0
+Dividing by two establishes the normalized displacement:
+1/2 − x(t) = x(t) − 1/2 = 0
+Restore the analytic coordinate:
+1/2 − Re(s) = Re(s) − 1/2 = 0
+The common-contact coordinate is
+x(t) = Re(s) = 1/2
+Therefore:
+F = −F ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2.
+Reciprocal midpoint and common-point contact
+P ↔ P′
+(P + P′)/2 = (1/2, t)
+P = P′ = (1/2, t)
+P = P′ ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2.
+Reciprocal progression connection
+rₙ = 2n/(2n + 1)
+1 − rₙ = 1/(2n + 1)
+(1 − rₙ)/rₙ = 1/(2n)
+Substitute directly into zeta
+(1 − 2¹⁻ˢ)ζ(s) = 1 − ∑ₙ₌₁^∞ ((1 − rₙ)/rₙ)ˢ(1 − rₙˢ)
+∑ₙ₌₁^∞ ((1 − rₙ)/rₙ)ˢ(1 − rₙˢ) = 1
+Apply reciprocal folding
+x(s) = (s − 1)/s
+x(1 − s) = 1/x(s)
+|x(s)|² = 1
+|s − 1|² = |s|²
+Re(s) = 1/2
+The exact triangle-size relationship
+sₙ₊₁ − sₙ = (xₙ₊₁ − xₙ)/((1 − xₙ₊₁)(1 − xₙ))
+Lₙ² = |xₙ₊₁ − xₙ|²/(|1 − xₙ₊₁|²|1 − xₙ|²)
+Ξ = ∑ᵢ₌₁⁷ dᵢ + ∑ᵢ₌₁⁷ (−dᵢ) = 0
+T → R(T) → T → R(T) → …
+R²(T) = T
+Ξ_N = 0
+R(s) = 1 − s̅
+s = R(s), s + s̅ = 1, Re(s) = 1/2
+P₀ = (0, 0)
+tₙ = ∑ᵢ₌₁ⁿ Lᵢ
+S = L₁ + L₂ + … + L₇
+T₁, T₂, …, T₇, R(T₁), R(T₂), …, R(T₇)
+R² = I, Ξ = 0
+Reverse derivation
+P(t) = P′(t)
+(x(t), t) = (1 − x(t), t)
+x(t) − (1 − x(t)) = 0
+Δ(t) = 0
+2x(t) − 1 = 0
+s + s̅ − 1 = 0
+ss̅ = (1 − s)(1 − s̅)
+|s|² − |1 − s|² = 0
+Reverse the analytic equation
+E(s) = 1
+∑ₙ₌₁^∞ (1 − (2n/(2n + 1))ˢ)/(2n)ˢ = 1
+∑ₙ₌₁^∞ ((2n)⁻ˢ − (2n + 1)⁻ˢ) = 1
+1 − E(s) = 0
+(1 − 2¹⁻ˢ)ζ(s) = 0
+ζ(s) = 0
+Forward derivation
+Analytic equation
+ζ(s) = 0
+(1 − 2¹⁻ˢ)ζ(s) = 0
+1 − E(s) = 0
+E(s) = 1
+∑ₙ₌₁^∞ ((2n)⁻ˢ − (2n + 1)⁻ˢ) = 1
+∑ₙ₌₁^∞ (2n)⁻ˢ(1 − (2n + 1)⁻ˢ/(2n)⁻ˢ) = 1
+∑ₙ₌₁^∞ (2n)⁻ˢ(1 − (2n/(2n + 1))ˢ) = 1
+∑ₙ₌₁^∞ (1 − (2n/(2n + 1))ˢ)/(2n)ˢ = 1
+Geometric equation
+|s|² − |1 − s|² = 0
+|s|² = |1 − s|²
+ss̅ = (1 − s)(1 − s̅)
+ss̅ = 1 − s̅ − s + ss̅
+0 = 1 − s̅ − s
+s + s̅ − 1 = 0
+(x(t) + it) + (x(t) − it) − 1 = 0
+x(t) + x(t) + it − it − 1 = 0
+2x(t) − 1 = 0
+x(t) = 1/2
+x(t) − (1 − x(t)) = 0
+Δ(t) = 0
+x(t) = 1 − x(t)
+(x(t), t) = (1 − x(t), t)
+P(t) = P′(t)
+Common Contact and Cross-Multiplied Vanishing
+s = 1 − s̅
+(1 − s̅)E(s) − sE(1 − s̅) = sE(s) − sE(s) = 0
+(1 − s̅) − s = 0 ⇒ 1 − (s + s̅) = 0 ⇒ 1 − 2Re(s) = 0 ⇒ Re(s) = 1/2
+Equality of Opposing Deviations
+s + (−s̅) = (−s) + s̅
+s − s̅ = −s + s̅
+2s − 2s̅ = 0 ⇒ s = s̅
+s − s̅ = 0 = −s + s̅
+Reciprocal Wave Coordinates and Vertical Form
+s = x(t) + it with x(t) = Re(s)
+x(t) − (1 − x(t)) = 2x(t) − 1 and (1 − x(t)) − x(t) = 1 − 2x(t)
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+2x(t) − 1 = 1 − 2x(t)
+4x(t) = 2 ⇒ x(t) = 1/2
+2Re(s) − 1 = 0 and 1 − 2Re(s) = 0
+x(t) = Re(s) = 1/2
+Reverse of Reciprocal Wave Coordinates and Vertical Form
+x(t) = Re(s) = 1/2
+2Re(s) − 1 = 0 and 1 − 2Re(s) = 0
+4x(t) = 2
+2x(t) − 1 = 1 − 2x(t)
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+(1 − x(t)) − x(t) and x(t) − (1 − x(t))
+x(t) = Re(s) with s = x(t) + it
+Reverse of Equality of Opposing Deviations
+s − s̅ = 0 = −s + s̅
+s = s̅
+2s − 2s̅ = 0
+s − s̅ = −s + s̅
+s + (−s̅) = (−s) + s̅
+Reverse of Common Contact and Cross-Multiplied Vanishing
+Re(s) = 1/2
+1 − 2Re(s) = 0 ⇒ 1 − (s + s̅) = 0 ⇒ (1 − s̅) − s = 0
+(1 − s̅)E(s) − sE(1 − s̅) = sE(s) − sE(s) = 0
+s = 1 − s̅
+-/
+
+/-
+Latest supplied manuscript
+
+RIEMANN proof
+Forward and reverse reciprocal geometric derivation
+Jake McDonough
+Institute for Higher Thinking
+ * Originating geometry
+Three equidistant points establish the originating equilateral triangle.
+AB² = BC² = CA²
+The common center follows directly:
+O = (A + B + C)/3
+The three opposing midpoints are
+Mₐ = (B + C)/2
+Mᵦ = (C + A)/2
+M꜀ = (A + B)/2
+The originating triangle establishes seven loci:
+A, B, C, Mₐ, Mᵦ, M꜀, O
+These seven loci establish 21 pairwise relationships:
+7(7 − 1)/2 = 21
+The displacement of the first vertex from the common center is
+A − O = A − (A + B + C)/3
+= (2A − B − C)/3
+The opposing midpoint displacement is
+Mₐ − O = (B + C)/2 − (A + B + C)/3
+= (B + C − 2A)/6
+Multiplying by negative two,
+−2(Mₐ − O) = (2A − B − C)/3
+Consequently,
+A − O = −2(Mₐ − O)
+The remaining originating vertices establish the identical relationship:
+B − O = −2(Mᵦ − O)
+C − O = −2(M꜀ − O)
+The reciprocal relationship originates directly from the equilateral triangle.
+ * Inner and outer circular proportions
+The originating vertex displacements are
+a = A − O
+b = B − O
+c = C − O
+Their collective displacement is
+a + b + c = A + B + C − 3O
+Substitute the originating center:
+a + b + c = A + B + C − (A + B + C)
+a + b + c = 0
+The equilateral relationship establishes
+|a|² = |b|² = |c|² = D
+The opposing midpoint displacements are
+−a/2, −b/2, −c/2
+Their squared measures are
+|−a/2|² = D/4
+|−b/2|² = D/4
+|−c/2|² = D/4
+The inner and outer squared circular proportions are
+D/4 : D = 1 : 4
+Their linear proportion is
+1 : 2
+The vertex-to-opposing-midpoint displacement is
+A − Mₐ = a − (−a/2)
+= 3a/2
+Its squared measure is
+|A − Mₐ|² = 9D/4
+The originating displacement closure gives
+a + b = −c
+Squaring,
+|a + b|² = |c|²
+2D + 2a·b = D
+2a·b = −D
+The vertex-to-vertex squared measure is
+|A − B|² = |a − b|²
+= |a|² + |b|² − 2a·b
+= D + D + D
+= 3D
+The four selected originating squared proportions are
+D/4 : D : 9D/4 : 3D
+Dividing through by D/4,
+1 : 4 : 9 : 12
+The opposing reciprocal sums are
+1 + 12 = 13
+4 + 9 = 13
+The collective measure is
+1 + 4 + 9 + 12 = 26
+Consequently,
+13/26 = 1/2.
+ * The originating measure of 112
+The sevenfold enumeration establishes
+7 × 8 = 56
+7 × 8 × 2 = 112
+7 × 8 × 3 = 168
+Consequently,
+56 : 112 : 168 = 1 : 2 : 3
+The originating reciprocal proportion is
+56/112 = 1/2
+The original 21 square components establish seven signed relationships:
+15 + 35 − 50 = 0
+42 − 25 − 17 = 0
+−33 + 37 − 4 = 0
+−2 − 27 + 29 = 0
+−24 + 6 + 18 = 0
+11 − 19 + 8 = 0
+−9 − 7 + 16 = 0
+Their respective squared measures are
+15² + 35² + 50² = 3950
+42² + 25² + 17² = 2678
+33² + 37² + 4² = 2474
+2² + 27² + 29² = 1574
+24² + 6² + 18² = 936
+11² + 19² + 8² = 546
+9² + 7² + 16² = 386
+Their collective squared measure is
+3950 + 2678 + 2474 + 1574 + 936 + 546 + 386 = 12544
+12544 = 112²
+The originating component count is
+7 × 3 = 21
+The four triangular subdivisions of each original square establish
+21 × 4 = 84
+The two circular relationships of each equilateral representation establish
+84 × 2 = 168
+The originating folding construction proceeds through
+84 → 21 → 7 → 1
+The reciprocal equilibrium remains
+13 : 26 = 56 : 112 = 1 : 2.
+ * Three-turn closure and indefinite continuation
+The originating equilateral triangle completes its rotational cycle through three equal turns:
+120° + 120° + 120° = 360°
+The successive vertex positions are
+a → b → c → a
+The corresponding rotational relationships are
+Ra = b
+R²a = c
+R³a = a
+The originating displacement closure becomes
+a + Ra + R²a = 0
+For every successive completed rotational cycle,
+R³ⁿa + R³ⁿ⁺¹a + R³ⁿ⁺²a
+= R³ⁿ(a + Ra + R²a)
+= R³ⁿ(0)
+= 0
+The rotational operation preserves
+R³ⁿ = I
+The inner circular displacement preserves the identical closure:
+−R³ⁿa/2 − R³ⁿ⁺¹a/2 − R³ⁿ⁺²a/2
+= −R³ⁿ(a + Ra + R²a)/2
+= 0
+The originating inward and outward geometric operations are reciprocal:
+(−1/2)(−2) = 1
+The originating proportions remain invariant throughout successive rotation and scaling.
+ * Opposing equilateral triangles
+The opposing triangular construction begins with the side established by B and C.
+Their common midpoint is
+M = (B + C)/2
+The originating displacements are
+e = (C − B)/2
+w = A − M
+The three equal separations give
+|w + e|² = |w − e|² = 4|e|²
+Expanding the first equality,
+|w|² + 2w·e + |e|² = |w|² − 2w·e + |e|²
+Cancel the common measures:
+4w·e = 0
+w·e = 0
+Substitute into the remaining squared relationship:
+|w|² + |e|² = 4|e|²
+|w|² = 3|e|²
+The opposing vertex emerges through the reciprocal displacement:
+A′ = M − w
+The respective centers are
+O = M + w/3
+O′ = M − w/3
+The outer circular squared measures are
+|A − O|² = 4|w|²/9
+= 4|e|²/3
+|A′ − O′|² = 4|w|²/9
+= 4|e|²/3
+The inner circular squared measures are
+|M − O|² = |e|²/3
+|M − O′|² = |e|²/3
+The originating proportion remains
+1 : 4.
+ * The reciprocal wave
+The seven-triangle construction produces the successive opposing wave stages.
+The wave is oriented vertically between the transverse coordinates zero and unity.
+The originating wave occupies
+P(t) = (x(t), t)
+Its opposing reciprocal representation occupies
+P′(t) = (1 − x(t), t)
+The collective transverse measure is
+x(t) + (1 − x(t)) = 1
+The first signed deviation is
+x(t) − (1 − x(t))
+= 2x(t) − 1
+The opposing signed deviation is
+(1 − x(t)) − x(t)
+= 1 − 2x(t)
+The two representations carry opposite orientations of the same transverse displacement.
+ * Equality of the opposing deviations
+Using the originating repeating-wave notation, the common-contact relationship is
+s + (−s̅) = (−s) + s̅
+Collect the opposing terms:
+s − s̅ = −s + s̅
+s + s = s̅ + s̅
+2s = 2s̅
+s = s̅
+Substitute into both opposing deviations:
+s − s̅ = 0
+−s + s̅ = 0
+Both representations occupy one common location.
+Express the identical relationship through the transverse wave coordinates:
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+Expand:
+x(t) − 1 + x(t) = 1 − x(t) − x(t)
+2x(t) − 1 = 1 − 2x(t)
+Collect the opposing terms:
+2x(t) + 2x(t) = 1 + 1
+4x(t) = 2
+x(t) = 1/2
+Substitute into the originating deviations:
+2(1/2) − 1 = 0
+1 − 2(1/2) = 0
+Consequently,
+2x(t) − 1 = 1 − 2x(t) = 0
+Dividing the originating deviations by two gives
+x(t) − 1/2 = 1/2 − x(t) = 0
+Zero is the displacement.
+One-half is the location.
+ * Exact intersection of the opposing circular outlines
+A point in the originating triangular plane is expressed through the established displacements:
+P = M + ue + vw
+The first outer circular equation is
+|P − O|² = 4|e|²/3
+Substitute the originating center:
+|ue + (v − 1/3)w|² = 4|e|²/3
+The established equilateral relationships give
+u² + 3(v − 1/3)² = 4/3
+Expand:
+u² + 3v² − 2v + 1/3 = 4/3
+u² + 3v² − 2v = 1
+The opposing outer circular equation gives
+u² + 3(v + 1/3)² = 4/3
+u² + 3v² + 2v = 1
+Subtract the first equation from the second:
+4v = 0
+v = 0
+Substitution gives
+u² = 1
+u = −1 or u = 1
+The common points are
+P = M − e = B
+P = M + e = C
+The collective squared deviation is
+(u² + 3v² − 2v − 1)² + (u² + 3v² + 2v − 1)²
+Expanding and collecting,
+2(u² + 3v² − 1)² + 8v²
+At the common points,
+u² = 1
+v = 0
+Substitution gives
+2(1 − 1)² + 8(0)² = 0
+Both circular deviations vanish individually.
+The zero displacement establishes the common intersection of the opposing circular outlines.
+ * Vertical complex representation
+The originating wave point occupies
+s = x(t) + it
+Consequently,
+x(t) = Re(s)
+Its opposing reciprocal point occupies
+1 − x(t) + it
+Using ordinary complex conjugation for the complex-coordinate representation,
+s̅ = x(t) − it
+The opposing point becomes
+1 − s̅ = 1 − x(t) + it
+The first opposing deviation is
+s − (1 − s̅)
+= s − 1 + s̅
+= x(t) + it − 1 + x(t) − it
+= 2x(t) − 1
+Consequently,
+s − (1 − s̅) = 2Re(s) − 1
+The opposing deviation is
+(1 − s̅) − s
+= 1 − s̅ − s
+= 1 − x(t) + it − x(t) − it
+= 1 − 2x(t)
+Consequently,
+(1 − s̅) − s = 1 − 2Re(s)
+The common-contact equality becomes
+2Re(s) − 1 = 1 − 2Re(s)
+4Re(s) = 2
+Re(s) = 1/2
+Both opposing deviations vanish:
+2Re(s) − 1 = 1 − 2Re(s) = 0
+Their normalized displacement is
+Re(s) − 1/2 = 1/2 − Re(s) = 0
+The geometric coordinate and complex coordinate are identical:
+x(t) = Re(s) = 1/2
+The common reciprocal point occupies
+s = 1/2 + it.
+ * Independent squared geometric calculation
+The squared separation from originating zero is
+|s|² = ss̅
+The squared separation from originating unity is
+|1 − s|² = (1 − s)(1 − s̅)
+Their difference is
+|s|² − |1 − s|²
+= ss̅ − (1 − s)(1 − s̅)
+Expand the reciprocal product:
+= ss̅ − (1 − s − s̅ + ss̅)
+Distribute the negative orientation:
+= ss̅ − 1 + s + s̅ − ss̅
+Cancel the identical squared measures:
+= s + s̅ − 1
+= 2Re(s) − 1
+Consequently,
+|s|² − |1 − s|² = 2Re(s) − 1
+Reverse the orientation:
+|1 − s|² − |s|² = 1 − 2Re(s)
+The equality of the opposing squared deviations gives
+|s|² − |1 − s|² = |1 − s|² − |s|²
+2|s|² = 2|1 − s|²
+|s|² = |1 − s|²
+Consequently,
+|s|² − |1 − s|² = 0
+Substitute the established complex-coordinate relationship:
+2Re(s) − 1 = 0
+Re(s) − 1/2 = 0
+Re(s) = 1/2
+The squared geometric calculation establishes the identical common-contact coordinate.
+ * Complete forward deduction
+Begin with the originating common reciprocal contact:
+P(t) = P′(t)
+(x(t), t) = (1 − x(t), t)
+x(t) = 1 − x(t)
+x(t) − (1 − x(t)) = (1 − x(t)) − x(t)
+2x(t) − 1 = 1 − 2x(t)
+4x(t) = 2
+x(t) = 1/2
+Consequently,
+x(t) − 1/2 = 0
+Substitute the vertical complex representation:
+x(t) = Re(s)
+Re(s) − 1/2 = 0
+Re(s) = 1/2
+2Re(s) = 1
+s + s̅ = 1
+s + s̅ − 1 = 0
+ss̅ − (1 − s)(1 − s̅) = 0
+|s|² − |1 − s|² = 0
+s = 1 − s̅
+s = 1/2 + it
+The originating common geometric point and its reciprocal complex representation occupy the identical location.
+ * Complete reverse deduction
+Begin with the established complex coordinate:
+Re(s) = 1/2
+Re(s) − 1/2 = 0
+2Re(s) − 1 = 0
+s + s̅ − 1 = 0
+ss̅ − (1 − s)(1 − s̅) = 0
+|s|² − |1 − s|² = 0
+|s|² = |1 − s|²
+s = 1 − s̅
+Restore the originating wave coordinate:
+s = x(t) + it
+x(t) + it = 1 − x(t) + it
+x(t) = 1 − x(t)
+x(t) − (1 − x(t)) = 0
+(1 − x(t)) − x(t) = 0
+2x(t) − 1 = 1 − 2x(t) = 0
+x(t) − 1/2 = 0
+x(t) = 1/2
+(x(t), t) = (1 − x(t), t)
+P(t) = P′(t)
+The reverse calculation returns directly to the originating common reciprocal contact.
+ * The Riemann analytic equation
+For Re(s) > 0, the originating reciprocal progression is
+1, 2/3, 1, 4/5, 1, 6/7, 1, 8/9, …
+The complementary relationship is
+2n/(2n + 1) + 1/(2n + 1) = 1
+Its inverse relationship gives
+[1/(2n + 1)]/[2n/(2n + 1)] = 1/(2n)
+The corresponding reciprocal series is
+E(s) = ∑ₙ₌₁^∞ [1 − (2n/(2n + 1))ˢ]/(2n)ˢ
+Expand the reciprocal expression:
+E(s) = ∑ₙ₌₁^∞ [(2n)⁻ˢ − (2n)⁻ˢ(2n/(2n + 1))ˢ]
+The second term simplifies:
+(2n)⁻ˢ(2n/(2n + 1))ˢ
+= (2n)⁻ˢ(2n)ˢ(2n + 1)⁻ˢ
+= (2n + 1)⁻ˢ
+Consequently,
+E(s) = ∑ₙ₌₁^∞ [(2n)⁻ˢ − (2n + 1)⁻ˢ]
+Subtract from unity:
+1 − E(s) = 1 − 2⁻ˢ + 3⁻ˢ − 4⁻ˢ + …
+The alternating zeta identity is
+1 − E(s) = (1 − 2¹⁻ˢ)ζ(s)
+Throughout the open critical strip (0 < Re(s) < 1),
+1 − 2¹⁻ˢ ≠ 0
+At a nontrivial analytic zero,
+ζ(s) = 0
+(1 − 2¹⁻ˢ)ζ(s) = 0
+1 − E(s) = 0
+E(s) − 1 = 0
+E(s) = 1
+The reflected analytic zero gives
+ζ(1 − s̅) = 0
+Applying the same analytic identity,
+1 − E(1 − s̅) = 0
+E(1 − s̅) − 1 = 0
+E(1 − s̅) = 1
+The opposing analytic deviations vanish individually:
+E(s) − 1 = E(1 − s̅) − 1 = 0.
+ * Reciprocal analytic and geometric displacement
+The exact cross-multiplied expression is
+F = (1 − s̅)E(s) − sE(1 − s̅)
+Expand through the originating unit relationship:
+(1 − s̅)[E(s) − 1 + 1] − s[E(1 − s̅) − 1 + 1]
+Distribute:
+(1 − s̅)[E(s) − 1] − s[E(1 − s̅) − 1] + 1 − s̅ − s
+At the analytic zeros,
+E(s) − 1 = E(1 − s̅) − 1 = 0
+Substitute:
+(1 − s̅)(0) − s(0) + 1 − s̅ − s
+= 1 − s̅ − s
+= 1 − 2Re(s)
+Consequently,
+(1 − s̅)E(s) − sE(1 − s̅) = 1 − 2Re(s)
+The opposite orientation gives
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2Re(s) − 1
+Substitute the originating geometric coordinate:
+x(t) = Re(s)
+The two opposing orientations become:
+F = (1 − s̅)E(s) − sE(1 − s̅) = 1 − 2x(t)
+−F = sE(1 − s̅) − (1 − s̅)E(s) = 2x(t) − 1
+At their common reciprocal contact, the opposing deviations are equal:
+F = −F
+1 − 2x(t) = 2x(t) − 1
+2F = 0
+F = 0
+2 = 4x(t)
+x(t) = 1/2
+Both cross-multiplied deviations vanish:
+1 − 2(1/2) = 0
+2(1/2) − 1 = 0
+Consequently,
+1 − 2x(t) = 2x(t) − 1 = 0
+Dividing by two establishes the normalized displacement:
+1/2 − x(t) = x(t) − 1/2 = 0
+Restore the analytic coordinate:
+1/2 − Re(s) = Re(s) − 1/2 = 0
+The common-contact coordinate is
+x(t) = Re(s) = 1/2
+Therefore:
+F = −F ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2.
+ * United mathematical result
+The originating geometric construction establishes the following exact equivalence:
+P(t) = P′(t)
+⇔ x(t) = 1 − x(t)
+⇔ 2x(t) − 1 = 1 − 2x(t)
+⇔ 2x(t) − 1 = 1 − 2x(t) = 0
+⇔ x(t) − 1/2 = 0
+⇔ x(t) = 1/2
+The vertical complex representation preserves the identical equivalence:
+s = 1 − s̅
+⇔ s + s̅ = 1
+⇔ |s|² − |1 − s|² = 0
+⇔ 2Re(s) − 1 = 0
+⇔ Re(s) − 1/2 = 0
+⇔ Re(s) = 1/2
+The analytic identity establishes
+ζ(s) = 0 ⇔ E(s) = 1
+throughout the critical strip.
+On the analytic zero set, the cross-multiplied equality
+(1 − s̅)E(s) = sE(1 − s̅)
+is equivalent to
+1 − 2Re(s) = 0
+and therefore to
+Re(s) = 1/2
+The geometric common-contact condition and the vanishing cross-multiplied analytic displacement consequently establish the same coordinate.
+The exact common-contact analytic displacement result is
+2x(t) − 1 = 1 − 2x(t) = 0
+x(t) − 1/2 = Re(s) − 1/2 = 0
+x(t) = Re(s) = 1/2
+Zero is the displacement.
+One-half is the coordinate.
+Two reciprocal representations.
+One common point.
+Both opposing deviations vanish.
+ * Reciprocal midpoint and common-point contact
+P ↔ P′
+(P + P′)/2 = (1/2, t)
+P = P′ = (1/2, t)
+P = P′ ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2.
+-/
 
 /-
 RIEMANN proof
@@ -1775,4 +4642,234 @@ P ↔ P′
 (P + P′)/2 = (1/2, t)
 P = P′ = (1/2, t)
 P = P′ ⇔ zero displacement ⇔ common reciprocal contact ⇔ x(t) = Re(s) = 1/2
+-/
+
+
+namespace ReciprocalGeometryDecide
+
+theorem outline_squared_deviation_sum (u v : Int) (width : Nat) :
+    outlineSquaredDeviation u v width = outlineSquaredDeviationExpansion u v width := by
+  simp only [outlineSquaredDeviation, outlineSquaredDeviationExpansion, outlineDeviations]
+  grind
+
+theorem outline_squared_deviation_identity (u v : Int) (width : Nat) :
+    outlineSquaredDeviationIdentity u v width = true := by
+  simp [outlineSquaredDeviationIdentity, outline_squared_deviation_sum]
+
+theorem outline_contact_coordinates_complete (u v : Int) (width : Nat) :
+    outlinesHaveContactAt u v width = true ↔ (u, v) ∈ outlineContactCoordinates width := by
+  cases width with
+  | zero => simp [outlinesHaveContactAt, outlineContactCoordinates]
+  | succ width =>
+    simp only [outlinesHaveContactAt, decide_eq_true_eq, Nat.succ_pos, true_and,
+      outline_squared_deviation_sum, outlineSquaredDeviationExpansion, outlineRadialDeviation,
+      outlineContactCoordinates, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
+    let w : Int := (width + 1 : Nat)
+    have hw : 0 < w := by omega
+    change 2 * (u^2 + 3*v^2 - w^2)^2 + 8 * (v*w)^2 = 0 ↔
+      (u = -w ∧ v = 0) ∨ (u = w ∧ v = 0)
+    let q := u^2 + 3*v^2 - w^2
+    constructor
+    · intro h
+      have hq : 0 ≤ q^2 := Int.sq_nonneg q
+      have hvw : 0 ≤ (v*w)^2 := Int.sq_nonneg (v*w)
+      change 2*q^2 + 8*(v*w)^2 = 0 at h
+      have hq0 : q^2 = 0 := by omega
+      have hvw0 : (v*w)^2 = 0 := by omega
+      have hqz : q = 0 := by simpa [Int.pow_succ, Int.mul_eq_zero] using hq0
+      have hvz : v = 0 := by
+        simpa [Int.pow_succ, Int.mul_eq_zero, Int.ne_of_gt hw] using hvw0
+      have hf : (u - w) * (u + w) = 0 := by
+        dsimp [q] at hqz
+        rw [hvz] at hqz
+        grind
+      rcases Int.mul_eq_zero.mp hf with hplus | hminus
+      · exact Or.inr ⟨by omega, hvz⟩
+      · exact Or.inl ⟨by omega, hvz⟩
+    · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) <;> grind
+
+end ReciprocalGeometryDecide
+
+/-!
+## Theorem names and checks
+
+The `RiemannHypothesis` namespace exposes these results after importing this
+file. The checks below resolve the names. The construction guard and `main`
+both use the same list of Boolean checks.
+-/
+
+namespace RiemannHypothesis
+
+theorem originating_geometry :
+    type_of% ReciprocalEquilateralGeometry.originating_geometry :=
+  ReciprocalEquilateralGeometry.originating_geometry
+
+theorem triangle_displacement_coordinates :
+    type_of% ReciprocalEquilateralGeometry.triangle_displacement_coordinates :=
+  ReciprocalEquilateralGeometry.triangle_displacement_coordinates
+
+theorem square_lengths_from_boundaries :
+    type_of% ReciprocalEquilateralGeometry.square_lengths_from_boundaries :=
+  ReciprocalEquilateralGeometry.square_lengths_from_boundaries
+
+theorem signed_rows_close :
+    type_of% ReciprocalEquilateralGeometry.signed_rows_close :=
+  ReciprocalEquilateralGeometry.signed_rows_close
+
+theorem series_displacement_at_reflection :
+    type_of% @ReciprocalEquilateralGeometry.series_displacement_at_reflection :=
+  @ReciprocalEquilateralGeometry.series_displacement_at_reflection
+
+theorem opposing_displacements_subtract :
+    type_of% @ReciprocalEquilateralGeometry.opposing_displacements_subtract :=
+  @ReciprocalEquilateralGeometry.opposing_displacements_subtract
+
+theorem crossing_displacements_equal :
+    type_of% @ReciprocalEquilateralGeometry.SevenTrianglePath.crossing_displacements_equal :=
+  @ReciprocalEquilateralGeometry.SevenTrianglePath.crossing_displacements_equal
+
+theorem crossing_displacement_zero :
+    type_of% @ReciprocalEquilateralGeometry.SevenTrianglePath.crossing_displacement_zero :=
+  @ReciprocalEquilateralGeometry.SevenTrianglePath.crossing_displacement_zero
+
+theorem displacement_at_zeta_zero :
+    type_of% @ReciprocalEquilateralGeometry.displacement_at_zeta_zero :=
+  @ReciprocalEquilateralGeometry.displacement_at_zeta_zero
+
+theorem opposing_displacements_eq_iff_contact :
+    type_of% @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_contact :=
+  @ReciprocalEquilateralGeometry.opposing_displacements_eq_iff_contact
+
+abbrev ReciprocalRiemannHypothesis := ReciprocalEquilateralGeometry.ReciprocalRiemannHypothesis
+
+end RiemannHypothesis
+
+#check RiemannHypothesis.originating_geometry
+#check RiemannHypothesis.triangle_displacement_coordinates
+#check RiemannHypothesis.square_lengths_from_boundaries
+#check RiemannHypothesis.signed_rows_close
+#check RiemannHypothesis.series_displacement_at_reflection
+#check RiemannHypothesis.opposing_displacements_subtract
+#check RiemannHypothesis.crossing_displacements_equal
+#check RiemannHypothesis.crossing_displacement_zero
+#check RiemannHypothesis.displacement_at_zeta_zero
+#check RiemannHypothesis.opposing_displacements_eq_iff_contact
+#check RiemannHypothesis.ReciprocalRiemannHypothesis
+
+#guard ReciprocalGeometryDecide.constructionChecks.all Prod.snd
+
+def main : IO Unit := do
+  let checks := ReciprocalGeometryDecide.constructionChecks
+  for (name, passed) in checks do
+    unless passed do
+      throw (IO.userError s!"Construction check failed: {name}")
+  IO.println s!"{checks.length} construction checks passed."
+
+/-!
+# Analytic deductions
+
+## Analytic equation
+
+Let \(s=x(t)+it\), with \(x(t)=\operatorname{Re}(s)\), and write
+\(s^\ast=1-\overline{s}=1-x(t)+it\) for the reflected point.
+The reciprocal series and its alternating-zeta identity are
+
+\[
+E(s)=\sum_{n=1}^{\infty}\left((2n)^{-s}-(2n+1)^{-s}\right),
+\qquad
+1-E(s)=(1-2^{1-s})\zeta(s).
+\]
+
+In the open critical strip, \(0<\operatorname{Re}(s)<1\), the modulus of
+\(2^{1-s}\) is greater than one. Consequently \(1-2^{1-s}\ne 0\).
+The identity gives \(\zeta(s)=0\) precisely when \(E(s)=1\).
+At a nontrivial zero, the zeta functional equation and conjugation give
+\(\zeta(s^\ast)=0\) as well, so \(E(s)=E(s^\ast)=1\).
+
+## Forward derivation
+
+Write \(R(s)=1-\overline{s}\) and \(F(s)=R(s)E(s)-sE(R(s))\).
+Since \(R(R(s))=s\), applying the definition at the reflected point gives
+
+\[
+F(R(s))=sE(R(s))-R(s)E(s)=-F(s).
+\]
+
+At each height of the seven-triangle path, form the midpoint of the two
+wave positions. Swapping those positions gives the same midpoint, since
+their sum is unchanged. Applying the displacement calculation there gives
+\(F=-F\) at the midpoint. The two positions are \(x(t)+it\) and \(1-x(t)+it\),
+so the constructed midpoint is \(\tfrac12+it\).
+
+At an analytic zero, substitute \(E(s)=E(s^\ast)=1\) into the cross-multiplied
+expression. The two orientations are
+
+\[
+F(s)=s^\ast E(s)-sE(s^\ast)=1-2x(t),\qquad
+-F(s)=sE(s^\ast)-s^\ast E(s)=2x(t)-1.
+\]
+
+Subtracting the two orientations gives the cancellation calculation
+
+\[
+F(s)-(-F(s))=F(s)+F(s)=2F(s).
+\]
+
+Solving \(F(s)-(-F(s))=0\) gives \(F(s)=0\). Substituting the zero value
+into \(F(s)=1-2x(t)\) gives \(x(t)=1/2\). The contact equations then follow
+
+\[
+s=s^\ast=\tfrac12+it,\qquad P(t)=P^\ast(t)=(\tfrac12,t).
+\]
+
+For the conclusion at every nontrivial zero, the equality of the two
+orientations must be derived at each zero before applying the cancellation.
+
+## Reverse derivation
+
+Start at \(x(t)=\operatorname{Re}(s)=1/2\). Then
+
+\[
+s=\tfrac12+it,\qquad
+s^\ast=1-(\tfrac12-it)=\tfrac12+it=s.
+\]
+
+The points coincide, the opposing deviations are both zero, and the
+cross-multiplied expression vanishes. The contact equation in ordinary
+complex notation is \(s=1-\overline{s}\), or \(s+\overline{s}=1\).
+
+The analytic equation runs in reverse from a unit series value. If \(E(s)=1\)
+in the open critical strip, then
+
+\[
+0=1-E(s)=(1-2^{1-s})\zeta(s).
+\]
+
+The nonzero factor gives \(\zeta(s)=0\). The same deduction applies at \(s^\ast\)
+with \(E(s^\ast)=1\).
+
+## Bound from the paired terms of \(E(s)\)
+
+Write \(x=x(t)=\operatorname{Re}(s)>0\). Each term has the exact integral form
+\[
+(2n)^{-s}-(2n+1)^{-s}=s\int_{2n}^{2n+1} u^{-s-1}\,du .
+\]
+
+Taking absolute values bounds the sum of the paired terms by
+\(|s|\sum_{n\ge1}\int_{2n}^{2n+1}u^{-x-1}\,du\).
+The function \(u^{-x-1}\) is strictly decreasing. Each of those integrals is
+strictly smaller than the integral on the preceding interval \([2n-1,2n]\).
+The two sets of intervals together cover \([1,\infty)\), with total integral
+\(1/x\). This proves absolute convergence of the paired series and the bound
+\[
+|E(s)|<\frac{|s|}{2x}.
+\]
+
+At a nontrivial zero, \(E(s)=1\) gives \((2x)^2<x^2+t^2\).
+The same estimate at \(s^\ast=1-x+it\) gives
+\((2(1-x))^2<(1-x)^2+t^2\). Adding the two inequalities yields
+\[
+4t^2>3+3(2x-1)^2\ge3.
+\]
+The theorem `zero_height_bound` checks this last algebraic deduction in Lean.
 -/
