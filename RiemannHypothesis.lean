@@ -1,8 +1,9 @@
 /-
 RiemannHypothesis
 
-For every nontrivial zero s of the Riemann zeta function,
-F(s) = (1 − s̅)E(s) − sE(1 − s̅) = 0 and Re(s) = 1/2.
+{s in the open critical strip | ζ(s) = 0}
+  = {s in the open critical strip | E(s) = 1, F(s) = 0, Re(s) = 1/2},
+where F(s) = (1 − s̅)E(s) − sE(1 − s̅).
 -/
 
 import Lean
@@ -1012,7 +1013,7 @@ structure Measure where
   denominator : Nat
   deriving DecidableEq
 
-def Measure.same (p q : Measure) : Prop :=
+def Measure.same (p q : Measure) :=
   p.numerator * q.denominator = q.numerator * p.denominator
 
 instance (p q : Measure) : Decidable (p.same q) :=
@@ -1087,7 +1088,8 @@ def additivePartitions : Nat → List Nat → List (List AdditiveTriple)
 
 /-- Covers consume the least remaining side and erase the other two entries
 of its triple before recursively covering the remaining sides. -/
-def IsAdditivePartition : List Nat → List AdditiveTriple → Prop
+def IsAdditivePartition (sides : List Nat) (triples : List AdditiveTriple) :=
+  match sides, triples with
   | [], [] => True
   | a :: rest, r :: rows =>
       r ∈ additiveTriples ∧ r.a = a ∧ r.b ∈ rest ∧ r.c ∈ rest ∧
@@ -1206,10 +1208,10 @@ def squareBoundaries : List SquareBoundary :=
    ⟨false, 88, 46, 70, [.m], [.c, .k]⟩,
    ⟨false, 93, 27, 46, [.l], [.d, .f]⟩]
 
-def SquareBoundary.balances (edge : SquareBoundary) (length : SquareLabel → Int) : Prop :=
+def SquareBoundary.balances (edge : SquareBoundary) (length : SquareLabel → Int) :=
   (edge.after.map length).sum = (edge.before.map length).sum
 
-def SquareBoundariesBalance (length : SquareLabel → Int) : Prop :=
+def SquareBoundariesBalance (length : SquareLabel → Int) :=
   ∀ edge ∈ squareBoundaries, edge.balances length
 
 /-- The three reduced equations give the progression before normalization. -/
@@ -1765,10 +1767,10 @@ def subdivisionsSameGridCheck : Bool :=
     unitCells triangles84 = unitCells [scaledTriangle])
 
 /-- The two circle equations in the common coordinates, with denominators cleared. -/
-def positiveCircle (u v width : Nat) : Prop :=
+def positiveCircle (u v width : Nat) :=
   u * u + 3 * (v * v) = width * width + 2 * v * width
 
-def negativeCircle (u v width : Nat) : Prop :=
+def negativeCircle (u v width : Nat) :=
   u * u + 3 * (v * v) + 2 * v * width = width * width
 
 private theorem cancel_double_deviation (a b c : Nat)
@@ -1973,7 +1975,7 @@ theorem WaveTriangle.equal_squared_sides (t : WaveTriangle) :
 /-- Exact membership in the filled triangle. `x` is the unsigned transverse
 numerator with orientation `right`. Both coordinates use the denominator
 `2 * t.denominator * (scaleTail + 1)`. -/
-def WaveTriangle.contains (t : WaveTriangle) (right : Bool) (x y scaleTail : Nat) : Prop :=
+def WaveTriangle.contains (t : WaveTriangle) (right : Bool) (x y scaleTail : Nat) :=
   let scale := 2 * (scaleTail + 1)
   (x = 0 ∨ right = t.right) ∧
     t.height * scale + x ≤ y ∧ y + x ≤ (t.height + t.side) * scale
@@ -2020,7 +2022,7 @@ structure SignedMeasure where
   positive : Nat
   negative : Nat
 
-def SignedMeasure.same (a b : SignedMeasure) : Prop :=
+def SignedMeasure.same (a b : SignedMeasure) :=
   a.positive + b.negative = b.positive + a.negative
 
 private theorem signed_same_zero_iff (a : SignedMeasure) :
@@ -2212,7 +2214,7 @@ structure ComplexMeasure where
   re : SignedMeasure
   im : SignedMeasure
 
-def ComplexMeasure.same (a b : ComplexMeasure) : Prop := a.re.same b.re ∧ a.im.same b.im
+def ComplexMeasure.same (a b : ComplexMeasure) := a.re.same b.re ∧ a.im.same b.im
 
 def ComplexMeasure.add (a b : ComplexMeasure) : ComplexMeasure :=
   ⟨a.re.add b.re, a.im.add b.im⟩
@@ -2531,9 +2533,17 @@ In the open critical strip, \(0<\operatorname{Re}(s)<1\), the modulus of
 The identity gives \(\zeta(s)=0\) precisely when \(E(s)=1\).
 
 Write \(s=x(t)+it\) and \(s^\ast=R(s)=1-\overline{s}=1-x(t)+it\).
-At a nontrivial zero the functional equation and conjugation give
-\(\zeta(s^\ast)=0\). The identity just derived therefore gives
-\(E(s)=E(s^\ast)=1\).
+At a nontrivial zero the functional equation and conjugation give the
+second zero equation. Applying the paired-series identity at both points
+gives the following calculation.
+\[
+\begin{aligned}
+\zeta(s)&=0,        & \zeta(s^\ast)&=0,\\
+1-E(s)&=0,         & 1-E(s^\ast)&=0,\\
+E(s)&=1,           & E(s^\ast)&=1,\\
+E(s)-1&=0,         & E(s^\ast)-1&=0.
+\end{aligned}
+\]
 
 Expanding the two series values around one gives
 \[
@@ -2541,27 +2551,42 @@ F(s)=s^\ast E(s)-sE(s^\ast)
     =s^\ast[E(s)-1]-s[E(s^\ast)-1]+(s^\ast-s).
 \]
 
-Both bracketed deviations vanish individually. Their weighted difference is
+Substitution on the series side gives
 \[
-s^\ast[E(s)-1]-s[E(s^\ast)-1]=0.
+s^\ast[E(s)-1]-s[E(s^\ast)-1]
+=s^\ast\cdot0-s\cdot0=0.
 \]
-Substituting into the full displacement gives
+For the full displacement in both orders, this gives
 \[
-F(s)=s^\ast-s=1-2\operatorname{Re}(s).
+\begin{aligned}
+F(s)&=s^\ast E(s)-sE(s^\ast)=s^\ast-s=1-2x(t),\\
+F(s^\ast)&=sE(s^\ast)-s^\ast E(s)=s-s^\ast=2x(t)-1.
+\end{aligned}
 \]
 
-Applying the definition at the reflected argument and using \(R(R(s))=s\)
-gives \(F(s^\ast)=-F(s)=2\operatorname{Re}(s)-1\). Their sum cancels:
+The reflection satisfies \(R(R(s))=s\), and the two displacements sum to
+zero. Doubling that cancellation gives
 \[
 F(s)+F(s^\ast)=(1-2\operatorname{Re}(s))+(2\operatorname{Re}(s)-1)=0.
+\]
+\[
+2\bigl(F(s)+F(s^\ast)\bigr)
+  =2\bigl((s^\ast-s)+(s-s^\ast)\bigr)=2\cdot0=0.
+\]
+
+The reflected pair has midpoint \((s+s^\ast)/2=\tfrac12+it\). For the
+individual point \(s\), the squared distances to zero and one give
+\[
+|s|^2-|1-s|^2=(x(t)^2+t^2)-((1-x(t))^2+t^2)=2x(t)-1.
 \]
 
 The difference between the two orientations is
 \[
 F(s)-F(s^\ast)=2F(s)=2\bigl(1-2\operatorname{Re}(s)\bigr).
 \]
-To conclude \(\operatorname{Re}(s)=\tfrac12\) by this route, the
-remaining scalar \(1-2\operatorname{Re}(s)\) must vanish at every
+Thus equality of the two displacements, individual vanishing, and the
+critical-line coordinate are equivalent at a reflected zero pair. The
+proposed proof still requires the equality \(F(s)=F(s^\ast)\) at each
 nontrivial zero.
 
 Start at \(x(t)=\operatorname{Re}(s)=1/2\). Then
@@ -2742,8 +2767,8 @@ theorem reflected_midpoint_coordinate {K : Type u} [Lean.Grind.Field K]
   simp only [Lean.Grind.Field.div_eq_mul_inv]
   grind
 
-/-- The reflected zero equations give unit series values, a midpoint with real
-coordinate one half, and the resulting analytic displacement. -/
+/-- The reflected zero equations give unit series values and a midpoint with real
+coordinate one half. The weighted series deviations vanish and the displacements cancel. -/
 theorem _root_.RiemannHypothesis.zero_pair_unit_values_and_midpoint
     {K : Type u} [Lean.Grind.Field K] [Lean.Grind.IsCharP K 0]
     (E zeta factor : K → K) (x vertical : K)
@@ -2754,12 +2779,46 @@ theorem _root_.RiemannHypothesis.zero_pair_unit_values_and_midpoint
     let s := x + vertical
     let reflected := 1 - x + vertical
     E s = 1 ∧ E reflected = 1 ∧ (s + reflected) / 2 = 1 / 2 + vertical ∧
-      seriesDisplacement E s reflected = 1 - 2 * x :=
-  ⟨series_one_at_zeta_zero _ _ _ identity zero,
-    series_one_at_zeta_zero _ _ _ reflectedIdentity reflectedZero,
-    reflected_midpoint_coordinate x vertical,
+    seriesDisplacement E s reflected = 1 - 2 * x ∧
+    (1 - E s = 0 ∧ 1 - E reflected = 0) ∧
+    (E s - 1 = 0 ∧ E reflected - 1 = 0) ∧
+    reflected * (E s - 1) - s * (E reflected - 1) = 0 ∧
+    (seriesDisplacement E s reflected = reflected - s ∧
+      seriesDisplacement E reflected s = s - reflected) ∧
+    2 * (seriesDisplacement E s reflected + seriesDisplacement E reflected s) = 0 := by
+  dsimp only
+  let s := x + vertical
+  let reflected := 1 - x + vertical
+  have unitAtPoint := series_one_at_zeta_zero _ _ _ identity zero
+  have unitAtReflection := series_one_at_zeta_zero _ _ _ reflectedIdentity reflectedZero
+  have complements : 1 - E s = 0 ∧ 1 - E reflected = 0 := by
+    change (1 - E (x + vertical) = 0) ∧ (1 - E (1 - x + vertical) = 0)
+    rw [identity, reflectedIdentity, zero, reflectedZero]
+    grind
+  obtain ⟨pointDeviation, reflectedDeviation⟩ :=
+    series_deviations_at_zeros E zeta factor s reflected identity reflectedIdentity
+      zero reflectedZero
+  have weighted : reflected * (E s - 1) - s * (E reflected - 1) = 0 := by
+    calc
+      reflected * (E s - 1) - s * (E reflected - 1) = reflected * 0 - s * 0 := by
+        rw [pointDeviation, reflectedDeviation]
+      _ = 0 := by grind
+  have forward : seriesDisplacement E s reflected = reflected - s :=
+    displacement_at_zeta_zero E zeta factor s reflected identity reflectedIdentity
+      zero reflectedZero
+  have reverse : seriesDisplacement E reflected s = s - reflected :=
+    displacement_at_zeta_zero E zeta factor reflected s reflectedIdentity identity
+      reflectedZero zero
+  refine ⟨unitAtPoint, unitAtReflection, reflected_midpoint_coordinate x vertical,
     displacement_at_zeta_zero_eq_one_sub_two_mul E zeta factor x vertical
-      identity reflectedIdentity zero reflectedZero⟩
+      identity reflectedIdentity zero reflectedZero,
+    complements, ⟨pointDeviation, reflectedDeviation⟩, weighted, ⟨forward, reverse⟩, ?_⟩
+  change 2 * (seriesDisplacement E s reflected + seriesDisplacement E reflected s) = 0
+  calc
+    2 * (seriesDisplacement E s reflected + seriesDisplacement E reflected s) =
+      2 * ((reflected - s) + (s - reflected)) := by rw [forward, reverse]
+    _ = 2 * 0 := by grind
+    _ = 0 := by grind
 
 /-- At real coordinate one half, substituting the reflected argument makes both displacements zero. -/
 theorem reflected_displacements_zero_of_real_part_eq_half {K : Type u} [Lean.Grind.Field K]
@@ -2949,11 +3008,11 @@ def ExactFraction.mul (a b : ExactFraction) : ExactFraction :=
 def ExactFraction.divideBySucc (q : ExactFraction) (n : Nat) : ExactFraction :=
   ⟨q.numerator, q.denominatorTail * (n + 1) + n⟩
 
-def ExactFraction.lt (a b : ExactFraction) : Prop :=
+def ExactFraction.lt (a b : ExactFraction) :=
   a.numerator.positive * b.denominator + b.numerator.negative * a.denominator <
     b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
 
-def ExactFraction.close (a b : ExactFraction) (precision : Nat) : Prop :=
+def ExactFraction.close (a b : ExactFraction) (precision : Nat) :=
   let forward := a.numerator.positive * b.denominator + b.numerator.negative * a.denominator
   let backward := b.numerator.positive * a.denominator + a.numerator.negative * b.denominator
   let width := a.denominator * b.denominator
@@ -3051,7 +3110,7 @@ def ComplexFraction.mul (a b : ComplexFraction) : ComplexFraction :=
 def ComplexFraction.divideBySucc (z : ComplexFraction) (n : Nat) : ComplexFraction :=
   ⟨z.re.divideBySucc n, z.im.divideBySucc n⟩
 
-def ComplexFraction.close (a b : ComplexFraction) (precision : Nat) : Prop :=
+def ComplexFraction.close (a b : ComplexFraction) (precision : Nat) :=
   a.re.close b.re precision ∧ a.im.close b.im precision
 
 private theorem complex_sub_one_close_zero (a : ComplexFraction) (p : Nat) :
@@ -3064,10 +3123,10 @@ private theorem complex_sub_one_close_zero (a : ComplexFraction) (p : Nat) :
 
 abbrev ComplexSequence := Nat → ComplexFraction
 
-def IsComplexCauchy (s : ComplexSequence) : Prop :=
+def IsComplexCauchy (s : ComplexSequence) :=
   ∀ precision, ∃ cutoff, ∀ m n, cutoff ≤ m → cutoff ≤ n → (s m).close (s n) precision
 
-def OpenCriticalStrip (s : ComplexSequence) : Prop :=
+def OpenCriticalStrip (s : ComplexSequence) :=
   ∃ margin cutoff : Nat, ∀ n, cutoff ≤ n →
     let epsilon := (ExactFraction.ofNat 1).divideBySucc margin
     epsilon.lt (s n).re ∧ (s n).re.lt ((ExactFraction.ofNat 1).sub epsilon)
@@ -3077,7 +3136,7 @@ def reflectedPoint (s : ComplexSequence) : ComplexSequence :=
   fun n => (ComplexFraction.ofNat 1).sub (s n).conj
 
 /-- The doubled real coordinate has limit one. -/
-def RealPartIsHalf (s : ComplexSequence) : Prop :=
+def RealPartIsHalf (s : ComplexSequence) :=
   ∀ precision, ∃ cutoff, ∀ n, cutoff ≤ n →
     (s n).re.double.close (ExactFraction.ofNat 1) precision
 
@@ -3113,16 +3172,16 @@ def pairedSeriesPartial (s : ComplexSequence) (precision : Nat) : Nat → Comple
 
 /-- First take the precision limit for each partial sum, then the series limit. -/
 def PairedSeriesLimit (partialSum : Nat → Nat → ComplexFraction)
-    (target : ComplexSequence) : Prop :=
+    (target : ComplexSequence) :=
   ∀ epsilon, ∃ outerCutoff, ∀ terms, outerCutoff ≤ terms →
     ∃ innerCutoff, ∀ precision, innerCutoff ≤ precision →
       (partialSum terms precision).close (target precision) epsilon
 
 /-- E(s) has the given value when its paired partial sums tend to that value. -/
-def _root_.RiemannHypothesis.E (s value : ComplexSequence) : Prop :=
+def _root_.RiemannHypothesis.E (s value : ComplexSequence) :=
   PairedSeriesLimit (fun terms precision => pairedSeriesPartial s precision terms) value
 
-def PairedSeriesEqualsOne (s : ComplexSequence) : Prop :=
+def PairedSeriesEqualsOne (s : ComplexSequence) :=
   RiemannHypothesis.E s (fun _ => ComplexFraction.ofNat 1)
 
 /-- E(s) − 1 has limit zero exactly when E(s) has value one. -/
@@ -3135,7 +3194,7 @@ theorem _root_.RiemannHypothesis.E_sub_one_zero_iff (s : ComplexSequence) :
 
 /-- The paired-series relation for a zeta value on the open strip,
 in the form `1 - E(s) = (1 - 2^(1-s)) ζ(s)`. -/
-def ZetaValue (s value : ComplexSequence) : Prop :=
+def ZetaValue (s value : ComplexSequence) :=
   OpenCriticalStrip s ∧
     RiemannHypothesis.E s
       (fun precision =>
@@ -3156,19 +3215,22 @@ def crossMultipliedSeriesPartial (s : ComplexSequence) (terms precision : Nat) :
     ((s precision).mul (pairedSeriesPartial reflected precision terms))
 
 /-- `F = -F`, expressed by the two opposing cross-multiplied orientations. -/
-def OpposingDisplacementsEqual (s : ComplexSequence) : Prop :=
+def OpposingDisplacementsEqual (s : ComplexSequence) :=
   PairedSeriesLimit (fun terms precision => (crossMultipliedSeriesPartial s terms precision).double)
     (fun _ => ComplexFraction.ofNat 0)
 
-def AnalyticDisplacementZero (s : ComplexSequence) : Prop :=
+def AnalyticDisplacementZero (s : ComplexSequence) :=
   PairedSeriesLimit (crossMultipliedSeriesPartial s) (fun _ => ComplexFraction.ofNat 0)
 
-/-- For each zero in the paired-series model, the analytic displacement vanishes
-and the real coordinate is one half. -/
-def _root_.RiemannHypothesis : Prop :=
-  ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
-    RiemannHypothesis.E s (fun _ => ComplexFraction.ofNat 1) →
-      AnalyticDisplacementZero s ∧ RealPartIsHalf s
+/-- The zeta zero set is the set where E(s) is one, F(s) vanishes, and the
+real coordinate is one half, within the open critical strip. -/
+def _root_.RiemannHypothesis :=
+  (fun s : ComplexSequence =>
+    IsComplexCauchy s ∧ ZetaValue s (fun _ => ComplexFraction.ofNat 0)) =
+  (fun s : ComplexSequence =>
+    (IsComplexCauchy s ∧ OpenCriticalStrip s ∧
+      RiemannHypothesis.E s (fun _ => ComplexFraction.ofNat 1)) ∧
+        AnalyticDisplacementZero s ∧ RealPartIsHalf s)
 
 theorem opposing_analytic_displacements_eq_iff_zero (s : ComplexSequence) :
     OpposingDisplacementsEqual s ↔ AnalyticDisplacementZero s := by
@@ -3193,7 +3255,7 @@ theorem opposing_analytic_displacements_eq_iff_zero (s : ComplexSequence) :
     exact ⟨(double_close_zero value.re p).mpr hclose.1, (double_close_zero value.im p).mpr hclose.2⟩
 
 /-- Displacement and the real coordinate on the reflected analytic zero pair. -/
-def AnalyticDisplacementStatement : Prop :=
+def AnalyticDisplacementStatement :=
   ∀ s : ComplexSequence, IsComplexCauchy s → OpenCriticalStrip s →
     PairedSeriesEqualsOne s → PairedSeriesEqualsOne (reflectedPoint s) →
       (OpposingDisplacementsEqual s ↔ AnalyticDisplacementZero s) ∧
@@ -3210,6 +3272,349 @@ theorem analytic_displacement_statement_iff :
   · intro realPart s cauchy strip zero reflectedZero
     exact ⟨opposing_analytic_displacements_eq_iff_zero s, realPart s cauchy strip zero reflectedZero⟩
 
+open scoped Rat
+
+/-- The rational value of a stored signed numerator and positive denominator. -/
+private def fractionValue (a : ExactFraction) : Rat :=
+  a.numerator.toInt /. (a.denominator : Int)
+
+private theorem fractionDenNonzero (a : ExactFraction) : (a.denominator : Int) ≠ 0 := by
+  simp [ExactFraction.denominator]
+  omega
+
+private theorem fractionValue_nat (n : Nat) :
+    fractionValue (ExactFraction.ofNat n) = (n : Rat) := by
+  simp [fractionValue, ExactFraction.ofNat, SignedMeasure.toInt, ExactFraction.denominator,
+    Rat.divInt_eq_div, Rat.intCast_natCast, Rat.div_def]
+  grind
+
+private theorem fractionValue_neg (a : ExactFraction) :
+    fractionValue a.neg = -fractionValue a := by
+  change (a.numerator.neg.toInt /. (a.denominator : Int)) =
+    -(a.numerator.toInt /. (a.denominator : Int))
+  rw [Rat.neg_divInt]
+  congr 1
+  simp [SignedMeasure.neg, SignedMeasure.toInt]
+  omega
+
+private theorem fractionValue_add (a b : ExactFraction) :
+    fractionValue (a.add b) = fractionValue a + fractionValue b := by
+  simp only [fractionValue]
+  rw [Rat.divInt_add_divInt _ _ (fractionDenNonzero _) (fractionDenNonzero _)]
+  unfold ExactFraction.add
+  split
+  · next h =>
+    rw [h]
+    simp [SignedMeasure.toInt]
+    rw [← Rat.divInt_ofNat]
+    exact (Rat.divInt_mul_right (fractionDenNonzero b)).symm
+  · change (((b.denominator * a.numerator.positive + a.denominator * b.numerator.positive : Nat) : Int) -
+      ((b.denominator * a.numerator.negative + a.denominator * b.numerator.negative : Nat) : Int)) /.
+      ((a.denominatorTail * b.denominator + b.denominatorTail + 1 : Nat) : Int) = _
+    simp only [Int.natCast_add, Int.natCast_mul, SignedMeasure.toInt, ExactFraction.denominator]
+    congr 1 <;> grind
+
+private theorem fractionValue_sub (a b : ExactFraction) :
+    fractionValue (a.sub b) = fractionValue a - fractionValue b := by
+  rw [ExactFraction.sub, fractionValue_add, fractionValue_neg, Rat.sub_eq_add_neg]
+
+private theorem fractionValue_mul (a b : ExactFraction) :
+    fractionValue (a.mul b) = fractionValue a * fractionValue b := by
+  simp only [fractionValue]
+  rw [Rat.divInt_mul_divInt]
+  unfold ExactFraction.mul
+  split
+  · next h =>
+    rw [h]
+    simp [ExactFraction.ofNat, ExactFraction.denominator, SignedMeasure.toInt]
+  · change (((a.numerator.positive * b.numerator.positive + a.numerator.negative * b.numerator.negative : Nat) : Int) -
+      ((a.numerator.positive * b.numerator.negative + a.numerator.negative * b.numerator.positive : Nat) : Int)) /.
+      ((a.denominatorTail * b.denominator + b.denominatorTail + 1 : Nat) : Int) = _
+    simp only [Int.natCast_add, Int.natCast_mul, SignedMeasure.toInt, ExactFraction.denominator]
+    congr 1 <;> grind
+
+
+private def tolerance (p : Nat) : Rat := 1 / (↑(p + 1) : Rat)
+
+private theorem fractionDifferenceBound (a b : ExactFraction) (p : Nat) :
+    fractionValue a - fractionValue b < tolerance p ↔
+      (a.numerator.positive * b.denominator + b.numerator.negative * a.denominator) * (p + 1) <
+        (b.numerator.positive * a.denominator + a.numerator.negative * b.denominator) * (p + 1) +
+          a.denominator * b.denominator := by
+  have positiveScale : (0 : Rat) < ↑(p + 1 : Nat) := Rat.natCast_pos.mpr (Nat.succ_pos _)
+  have positiveDen : (0 : Rat) < ↑((a.denominator : Int) * (b.denominator : Int)) := by
+    rw [Rat.intCast_pos]
+    exact Int.mul_pos (by exact_mod_cast Nat.succ_pos a.denominatorTail)
+      (by exact_mod_cast Nat.succ_pos b.denominatorTail)
+  rw [tolerance, Rat.lt_div_iff positiveScale]
+  simp only [fractionValue]
+  rw [Rat.divInt_sub_divInt _ _ (fractionDenNonzero a) (fractionDenNonzero b), Rat.divInt_eq_div]
+  rw [show ∀ m d q : Rat, (m / d) * q = (m * q) / d by
+    intro m d q
+    simp only [Rat.div_def]
+    rw [Rat.mul_assoc, Rat.mul_comm d⁻¹ q, ← Rat.mul_assoc]]
+  rw [Rat.div_lt_iff positiveDen, Rat.one_mul]
+  rw [← Rat.intCast_natCast (p + 1), ← Rat.intCast_mul, Rat.intCast_lt_intCast]
+  simp only [SignedMeasure.toInt, Int.natCast_add]
+  constructor <;> intro h <;> grind
+
+private theorem fractionClose (a b : ExactFraction) (p : Nat) :
+    a.close b p ↔
+      fractionValue a - fractionValue b < tolerance p ∧
+        fractionValue b - fractionValue a < tolerance p := by
+  rw [fractionDifferenceBound a b p, fractionDifferenceBound b a p]
+  simp [ExactFraction.close, Nat.mul_comm a.denominator b.denominator]
+
+
+private theorem abs_le_iff_signed (x bound : Rat) :
+    x.abs ≤ bound ↔ x ≤ bound ∧ -x ≤ bound := by
+  rcases Rat.le_total (a := 0) (b := x) with positive | negative
+  · rw [Rat.abs_of_nonneg positive]
+    grind
+  · rw [Rat.abs_of_nonpos negative]
+    grind
+
+private theorem abs_lt_iff_signed (x bound : Rat) :
+    x.abs < bound ↔ x < bound ∧ -x < bound := by
+  rcases Rat.le_total (a := 0) (b := x) with positive | negative
+  · rw [Rat.abs_of_nonneg positive]
+    grind
+  · rw [Rat.abs_of_nonpos negative]
+    grind
+
+private theorem productMagnitude (a b : Rat) : (a * b).abs = a.abs * b.abs := by
+  rcases Rat.le_total (a := 0) (b := a) with ha | ha <;> rcases Rat.le_total (a := 0) (b := b) with hb | hb
+  · rw [Rat.abs_of_nonneg ha, Rat.abs_of_nonneg hb, Rat.abs_of_nonneg (Rat.mul_nonneg ha hb)]
+  · have nonnegative : 0 ≤ a * -b := Rat.mul_nonneg ha (by grind)
+    rw [Rat.mul_neg] at nonnegative
+    rw [Rat.abs_of_nonneg ha, Rat.abs_of_nonpos hb, Rat.abs_of_nonpos (by grind)]
+    grind
+  · have nonnegative : 0 ≤ -a * b := Rat.mul_nonneg (by grind) hb
+    rw [Rat.neg_mul] at nonnegative
+    rw [Rat.abs_of_nonpos ha, Rat.abs_of_nonneg hb, Rat.abs_of_nonpos (by grind)]
+    grind
+  · have nonnegative : 0 ≤ -a * -b := Rat.mul_nonneg (by grind) (by grind)
+    rw [Rat.neg_mul, Rat.mul_neg, Rat.neg_neg] at nonnegative
+    rw [Rat.abs_of_nonpos ha, Rat.abs_of_nonpos hb, Rat.abs_of_nonneg nonnegative]
+    grind
+
+private theorem productSmall {x y bound eps : Rat}
+    (boundPositive : 0 < bound) (hx : x.abs ≤ bound) (hy : y.abs < eps) :
+    x * y < bound * eps ∧ -(x * y) < bound * eps := by
+  apply (abs_lt_iff_signed _ _).mp
+  rw [productMagnitude]
+  have lower := Rat.mul_le_mul_of_nonneg_right hx (Rat.abs_nonneg (x := y))
+  have upper := Rat.mul_lt_mul_of_pos_left hy boundPositive
+  grind
+
+private theorem cauchyBound (s : ComplexSequence) (cauchy : IsComplexCauchy s) :
+    ∃ cutoff bound : Nat, 0 < bound ∧ ∀ precision, cutoff ≤ precision →
+      (fractionValue (s precision).re).abs ≤ (bound : Rat) ∧
+      (1 - fractionValue (s precision).re).abs ≤ (bound : Rat) ∧
+      (fractionValue (s precision).im).abs ≤ (bound : Rat) := by
+  obtain ⟨cutoff, close⟩ := cauchy 0
+  let anchor := (fractionValue (s cutoff).re).abs + (fractionValue (s cutoff).im).abs + 2
+  let bound := anchor.ceil.toNat + 1
+  have anchorBound : anchor ≤ (bound : Rat) := by
+    apply Rat.le_trans Rat.le_ceil
+    rw [← Rat.intCast_natCast, Rat.intCast_le_intCast]
+    simp only [bound, Int.natCast_add]
+    omega
+  refine ⟨cutoff, bound, Nat.succ_pos _, fun p hp => ?_⟩
+  obtain ⟨re, im⟩ := close p cutoff hp (Nat.le_refl _)
+  rw [fractionClose, tolerance] at re im
+  have unitTolerance : (1 : Rat) / ↑(0 + 1 : Nat) = 1 := by grind
+  rw [unitTolerance] at re im
+  obtain ⟨reBound, negReBound⟩ :=
+    (abs_le_iff_signed (fractionValue (s cutoff).re) _).mp Rat.le_refl
+  obtain ⟨imBound, negImBound⟩ :=
+    (abs_le_iff_signed (fractionValue (s cutoff).im) _).mp Rat.le_refl
+  have reNonnegative : 0 ≤ (fractionValue (s cutoff).re).abs := Rat.abs_nonneg
+  have imNonnegative : 0 ≤ (fractionValue (s cutoff).im).abs := Rat.abs_nonneg
+  dsimp only [anchor] at anchorBound
+  simp only [abs_le_iff_signed]
+  grind
+
+private theorem enoughPrecision (bound p : Nat) :
+    (4 * (bound : Rat)) * tolerance (4 * bound * (p + 1)) < tolerance p := by
+  have pPositive : (0 : Rat) < (↑(p + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos _)
+  have qPositive : (0 : Rat) < (↑(4 * bound * (p + 1) + 1 : Nat) : Rat) :=
+    Rat.natCast_pos.mpr (Nat.succ_pos _)
+  rw [tolerance, tolerance, Rat.lt_div_iff pPositive]
+  rw [show ∀ a b c : Rat, (a * (1 / b)) * c = (a * c) / b by
+    intro a b c
+    simp only [Rat.div_def, Rat.one_mul]
+    rw [Rat.mul_assoc, Rat.mul_comm b⁻¹ c, ← Rat.mul_assoc]]
+  rw [Rat.div_lt_iff qPositive, Rat.one_mul]
+  push_cast
+  grind
+
+
+private theorem fractionCloseAbs (a b : ExactFraction) (p : Nat) :
+    a.close b p ↔ (fractionValue a - fractionValue b).abs < tolerance p := by
+  rw [fractionClose, abs_lt_iff_signed]
+  grind
+
+private theorem unitProductError (a z : ComplexFraction) (q : Nat) {bound : Rat}
+    (boundPositive : 0 < bound) (reBound : (fractionValue a.re).abs ≤ bound)
+    (imBound : (fractionValue a.im).abs ≤ bound)
+    (nearOne : z.close (ComplexFraction.ofNat 1) q) :
+    ((fractionValue (a.mul z).re - fractionValue a.re).abs < 2 * bound * tolerance q) ∧
+    ((fractionValue (a.mul z).im - fractionValue a.im).abs < 2 * bound * tolerance q) := by
+  obtain ⟨reError, imError⟩ := nearOne
+  have reError : (fractionValue z.re - 1).abs < tolerance q := by
+    simpa only [ComplexFraction.ofNat, fractionCloseAbs, fractionValue_nat, Rat.natCast_ofNat] using reError
+  have imError : (fractionValue z.im).abs < tolerance q := by
+    simpa only [ComplexFraction.ofNat, fractionCloseAbs, fractionValue_nat, Rat.natCast_ofNat, Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero] using imError
+  obtain ⟨rePositive, reNegative⟩ := productSmall boundPositive reBound reError
+  obtain ⟨imPositive, imNegative⟩ := productSmall boundPositive imBound imError
+  obtain ⟨crossPositive, crossNegative⟩ := productSmall boundPositive reBound imError
+  obtain ⟨otherPositive, otherNegative⟩ := productSmall boundPositive imBound reError
+  simp only [abs_lt_iff_signed, ComplexFraction.mul, fractionValue_sub, fractionValue_add,
+    fractionValue_mul]
+  grind
+
+private theorem reflectedRealValue (s : ComplexSequence) (p : Nat) :
+    fractionValue ((reflectedPoint s) p).re = 1 - fractionValue (s p).re := by
+  simp [reflectedPoint, ComplexFraction.ofNat, ComplexFraction.sub, ComplexFraction.conj,
+    fractionValue_sub, fractionValue_nat]
+
+private theorem reflectedImagValue (s : ComplexSequence) (p : Nat) :
+    fractionValue ((reflectedPoint s) p).im = fractionValue (s p).im := by
+  simp [reflectedPoint, ComplexFraction.ofNat, ComplexFraction.sub, ComplexFraction.conj,
+    fractionValue_sub, fractionValue_nat, fractionValue_neg]
+  grind
+
+private theorem crossDisplacementClose (s : ComplexSequence) (terms precision p bound : Nat)
+    (positive : 0 < bound)
+    (boundRe : (fractionValue (s precision).re).abs ≤ (bound : Rat))
+    (boundReflectedRe : (1 - fractionValue (s precision).re).abs ≤ (bound : Rat))
+    (boundIm : (fractionValue (s precision).im).abs ≤ (bound : Rat))
+    (atPoint : (pairedSeriesPartial s precision terms).close (ComplexFraction.ofNat 1)
+      (4 * bound * (p + 1)))
+    (atReflection : (pairedSeriesPartial (reflectedPoint s) precision terms).close
+      (ComplexFraction.ofNat 1) (4 * bound * (p + 1))) :
+    (crossMultipliedSeriesPartial s terms precision).close
+      (((reflectedPoint s) precision).sub (s precision)) p := by
+  have boundPositive := Rat.natCast_pos.mpr positive
+  have reflectedReBound :
+      (fractionValue ((reflectedPoint s) precision).re).abs ≤ (bound : Rat) := by
+    rw [reflectedRealValue]
+    exact boundReflectedRe
+  have reflectedImBound :
+      (fractionValue ((reflectedPoint s) precision).im).abs ≤ (bound : Rat) := by
+    rw [reflectedImagValue]
+    exact boundIm
+  obtain ⟨firstRe, firstIm⟩ := unitProductError _ _ _ boundPositive
+    reflectedReBound reflectedImBound atPoint
+  obtain ⟨secondRe, secondIm⟩ := unitProductError _ _ _ boundPositive
+    boundRe boundIm atReflection
+  simp only [abs_lt_iff_signed] at firstRe firstIm secondRe secondIm
+  simp only [ComplexFraction.close, fractionClose, crossMultipliedSeriesPartial,
+    ComplexFraction.sub, fractionValue_sub]
+  have budget := enoughPrecision bound p
+  grind
+
+/-- Substitution of the two unit series limits in F leaves the reflected displacement. -/
+theorem _root_.RiemannHypothesis.displacement_limit_at_unit_values (s : ComplexSequence)
+    (cauchy : IsComplexCauchy s)
+    (atPoint : PairedSeriesEqualsOne s) (atReflection : PairedSeriesEqualsOne (reflectedPoint s)) :
+    PairedSeriesLimit (crossMultipliedSeriesPartial s)
+      (fun n => ((reflectedPoint s) n).sub (s n)) := by
+  intro p
+  obtain ⟨boundedFrom, bound, positive, bounded⟩ := cauchyBound s cauchy
+  let q := 4 * bound * (p + 1)
+  obtain ⟨startPoint, nearPoint⟩ := atPoint q
+  obtain ⟨startReflected, nearReflected⟩ := atReflection q
+  refine ⟨max startPoint startReflected, fun terms afterStart => ?_⟩
+  obtain ⟨pointPrecision, pointClose⟩ :=
+    nearPoint terms (Nat.le_trans (Nat.le_max_left ..) afterStart)
+  obtain ⟨reflectedPrecision, reflectedClose⟩ :=
+    nearReflected terms (Nat.le_trans (Nat.le_max_right ..) afterStart)
+  refine ⟨max boundedFrom (max pointPrecision reflectedPrecision), fun precision afterPrecision => ?_⟩
+  obtain ⟨reBound, reflectedReBound, imBound⟩ := bounded precision
+    (Nat.le_trans (Nat.le_max_left ..) afterPrecision)
+  have pointFrom : pointPrecision ≤ precision :=
+    Nat.le_trans (Nat.le_max_left ..) (Nat.le_trans (Nat.le_max_right ..) afterPrecision)
+  have reflectedFrom : reflectedPrecision ≤ precision :=
+    Nat.le_trans (Nat.le_max_right ..) (Nat.le_trans (Nat.le_max_right ..) afterPrecision)
+  exact crossDisplacementClose s terms precision p bound positive reBound reflectedReBound imBound
+    (pointClose precision pointFrom) (reflectedClose precision reflectedFrom)
+
+
+private theorem tolerancePositive (p : Nat) : (0 : Rat) < tolerance p := by
+  rw [tolerance, Rat.div_def, Rat.one_mul, Rat.inv_pos]
+  exact Rat.natCast_pos.mpr (Nat.succ_pos _)
+
+private theorem closeSymm (a b : ComplexFraction) (p : Nat) (near : a.close b p) :
+    b.close a p := by
+  simp only [ComplexFraction.close, fractionClose] at near ⊢
+  exact ⟨⟨near.1.2, near.1.1⟩, ⟨near.2.2, near.2.1⟩⟩
+
+private theorem closeTrans (a b c : ComplexFraction) (p : Nat)
+    (first : a.close b (4 * (p + 1))) (second : b.close c (4 * (p + 1))) : a.close c p := by
+  have positive := tolerancePositive (4 * (p + 1))
+  have budget : 4 * tolerance (4 * (p + 1)) < tolerance p := by
+    simpa only [Nat.mul_one, Rat.natCast_ofNat, Rat.mul_one] using enoughPrecision 1 p
+  simp only [ComplexFraction.close, fractionClose] at first second ⊢
+  grind
+
+private theorem fractionValue_double (a : ExactFraction) :
+    fractionValue a.double = fractionValue a + fractionValue a := by
+  change (a.numerator.add a.numerator).toInt /. (a.denominator : Int) = _
+  have numerator : (a.numerator.add a.numerator).toInt = a.numerator.toInt + a.numerator.toInt := by
+    simp only [SignedMeasure.toInt, SignedMeasure.add, Int.natCast_add]
+    omega
+  simp only [fractionValue, numerator, Rat.divInt_eq_div, Rat.intCast_add, Rat.div_def]
+  grind
+
+private theorem reflectedDifferenceCloseZero (s : ComplexSequence) (p precision : Nat) :
+    (((reflectedPoint s) precision).sub (s precision)).close (ComplexFraction.ofNat 0) p ↔
+      (s precision).re.double.close (ExactFraction.ofNat 1) p := by
+  have positive := tolerancePositive p
+  simp only [ComplexFraction.close, fractionClose, ComplexFraction.sub, fractionValue_sub,
+    reflectedRealValue, reflectedImagValue, ComplexFraction.ofNat, fractionValue_nat,
+    Rat.natCast_ofNat, fractionValue_double]
+  grind
+
+/-- At two unit series values, the analytic displacement vanishes exactly at real part one half. -/
+theorem _root_.RiemannHypothesis.displacement_zero_iff_real_part_half (s : ComplexSequence)
+    (cauchy : IsComplexCauchy s)
+    (atPoint : PairedSeriesEqualsOne s) (atReflection : PairedSeriesEqualsOne (reflectedPoint s)) :
+    AnalyticDisplacementZero s ↔ RealPartIsHalf s := by
+  have displacement := RiemannHypothesis.displacement_limit_at_unit_values s cauchy atPoint atReflection
+  constructor
+  · intro zero p
+    let q := 4 * (p + 1)
+    obtain ⟨displacementTerms, nearDisplacement⟩ := displacement q
+    obtain ⟨zeroTerms, nearZero⟩ := zero q
+    let terms := max displacementTerms zeroTerms
+    obtain ⟨displacementPrecision, displacementClose⟩ :=
+      nearDisplacement terms (Nat.le_max_left ..)
+    obtain ⟨zeroPrecision, zeroClose⟩ := nearZero terms (Nat.le_max_right ..)
+    refine ⟨max displacementPrecision zeroPrecision, fun precision afterPrecision => ?_⟩
+    apply (reflectedDifferenceCloseZero s p precision).mp
+    exact closeTrans _ _ _ p
+      (closeSymm _ _ q (displacementClose precision
+        (Nat.le_trans (Nat.le_max_left ..) afterPrecision)))
+      (zeroClose precision (Nat.le_trans (Nat.le_max_right ..) afterPrecision))
+  · intro half p
+    let q := 4 * (p + 1)
+    obtain ⟨displacementTerms, nearDisplacement⟩ := displacement q
+    obtain ⟨halfPrecision, nearHalf⟩ := half q
+    refine ⟨displacementTerms, fun terms afterTerms => ?_⟩
+    obtain ⟨displacementPrecision, displacementClose⟩ := nearDisplacement terms afterTerms
+    refine ⟨max displacementPrecision halfPrecision, fun precision afterPrecision => ?_⟩
+    exact closeTrans _ _ _ p
+      (displacementClose precision (Nat.le_trans (Nat.le_max_left ..) afterPrecision))
+      ((reflectedDifferenceCloseZero s q precision).mpr
+        (nearHalf precision (Nat.le_trans (Nat.le_max_right ..) afterPrecision)))
+
+theorem _root_.RiemannHypothesis.analytic_displacement_statement : AnalyticDisplacementStatement :=
+  analytic_displacement_statement_iff.mpr
+    (fun s cauchy _ point reflection =>
+      RiemannHypothesis.displacement_zero_iff_real_part_half s cauchy point reflection)
+
 theorem _root_.RiemannHypothesis.iff_zeta_zero :
     _root_.RiemannHypothesis ↔
       ∀ s : ComplexSequence, IsComplexCauchy s →
@@ -3217,53 +3622,17 @@ theorem _root_.RiemannHypothesis.iff_zeta_zero :
           AnalyticDisplacementZero s ∧ RealPartIsHalf s := by
   constructor
   · intro h s cauchy zero
-    obtain ⟨strip, series⟩ := (zeta_zero_iff_paired_series_one s).mp zero
-    exact h s cauchy strip series
-  · intro h s cauchy strip series
-    exact h s cauchy ((zeta_zero_iff_paired_series_one s).mpr ⟨strip, series⟩)
-
-end Derivation
-
-/-- One equality of predicates over the entire complex-point domain:
-    the zeta zero equation on the left; the E, F, and half-coordinate
-    equations on the right. -/
-def AllPointsEquality : Prop :=
-  (fun s : Derivation.ComplexSequence =>
-    Derivation.IsComplexCauchy s ∧
-    Derivation.ZetaValue s (fun _ => Derivation.ComplexFraction.ofNat 0))
-  =
-  (fun s : Derivation.ComplexSequence =>
-    Derivation.IsComplexCauchy s ∧
-    Derivation.OpenCriticalStrip s ∧
-    E s (fun _ => Derivation.ComplexFraction.ofNat 1) ∧
-    Derivation.OpposingDisplacementsEqual s ∧
-    Derivation.AnalyticDisplacementZero s ∧
-    Derivation.RealPartIsHalf s)
-
-/-- The single equality is equivalent to the file's RH proposition. -/
-theorem all_points_equality_iff :
-    AllPointsEquality ↔ _root_.RiemannHypothesis := by
-  unfold AllPointsEquality
-  constructor
-  · intro h s hc hs he
-    have hz :=
-      (Derivation.zeta_zero_iff_paired_series_one s).mpr ⟨hs, he⟩
-    obtain ⟨_, _, _, _, hf, hh⟩ :=
-      Eq.mp (congrFun h s) (And.intro hc hz)
-    exact ⟨hf, hh⟩
+    exact (Eq.mp (congrFun h s) ⟨cauchy, zero⟩).2
   · intro h
     funext s
     apply propext
     constructor
-    · rintro ⟨hc, hz⟩
-      obtain ⟨hs, he⟩ :=
-        (Derivation.zeta_zero_iff_paired_series_one s).mp hz
-      obtain ⟨hf, hh⟩ := h s hc hs he
-      exact ⟨hc, hs, he,
-        (Derivation.opposing_analytic_displacements_eq_iff_zero s).mpr hf,
-        hf, hh⟩
-    · rintro ⟨hc, hs, he, _, _, _⟩
-      exact ⟨hc, (Derivation.zeta_zero_iff_paired_series_one s).mpr ⟨hs, he⟩⟩
+    · rintro ⟨cauchy, zero⟩
+      exact ⟨⟨cauchy, (zeta_zero_iff_paired_series_one s).mp zero⟩, h s cauchy zero⟩
+    · rintro ⟨⟨cauchy, strip, series⟩, _⟩
+      exact ⟨cauchy, (zeta_zero_iff_paired_series_one s).mpr ⟨strip, series⟩⟩
+
+end Derivation
 
 /-
 Submitted revision to the cross-multiplied calculation
@@ -5048,6 +5417,8 @@ abbrev RealPartIsHalf := Derivation.RealPartIsHalf
 #check RiemannHypothesis.E
 #check RiemannHypothesis.E_pair_term
 #check RiemannHypothesis.E_sub_one_zero_iff
+#check RiemannHypothesis.displacement_limit_at_unit_values
+#check RiemannHypothesis.displacement_zero_iff_real_part_half
 #check RiemannHypothesis.weighted_series_deviations_cancel
 #check RiemannHypothesis.opposing_displacements_eq_iff_conjugate_sum
 #check RiemannHypothesis.RealPartIsHalf
